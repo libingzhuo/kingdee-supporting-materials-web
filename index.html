@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>配套物料动态看板</title>
+<style>
+body{background:#eaf3fa;color:#173b62;font:16px "Microsoft YaHei",sans-serif}main{max-width:1450px;margin:auto;padding:24px}section{background:white;border:1px solid #bdd2e3;border-radius:14px;padding:20px;margin:16px 0}label{display:inline-grid;gap:6px;margin:0 10px 8px 0}select{font:inherit;padding:8px;border:1px solid #a4bdd6;border-radius:6px}#chart{height:440px}table{border-collapse:collapse;width:100%}td,th{padding:8px;border-bottom:1px solid #dae7f2;text-align:left}small{color:#526e8b}
+</style>
+<main>
+<h1>配套物料动态看板</h1>
+<p>按金蝶物料分组查询已审核的非05业务 · 年度月度对比</p>
+<section>
+<label>业务类型<select id="flow"></select></label>
+<label>物料分组<select id="group"></select></label>
+<label>数量单位<select id="unit"></select></label>
+<label>月份<select id="month"></select></label>
+<p id="coverage"></p>
+<small>预览采用已有导出数据。缺单据状态的文件、无法确认分组的物料和重叠区间未计入。无唯一分录号的单据尚未完成逐笔核对。</small>
+</section>
+<section><div id="chart"></div></section>
+<section><h2>月度汇总</h2><p id="selection"></p><table id="records"></table></section>
+</main>
+<script src="echarts.min.js"></script><script src="趋势数据.js"></script>
+<script>
+const d=window.materialTrends;
+const find=id=>document.getElementById(id);
+const chart=echarts.init(find("chart"));
+const measures=["flow","group","unit","month"];
+const format=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:3});
+function options(id, values, all) {
+  find(id).replaceChildren(...(all ? ["",...values] : values).map(v=>new Option(v||all,v)));
+}
+function distinct(values){return [...new Set(values)].sort((a,b)=>String(a).localeCompare(String(b),"zh-CN"))}
+function filtered(){return d.rows.filter(r=>r[2]===find("flow").value&&(!find("group").value||r[1]===find("group").value));}
+function refreshUnits(){options("unit",distinct(filtered().map(r=>r[3])));}
+options("flow",distinct(d.rows.map(r=>r[2])));
+options("group",distinct(d.rows.map(r=>r[1])),"全部分组");
+options("month",Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0")),"全部月份");
+refreshUnits();
+find("coverage").textContent=`已纳入 ${d.windows} 个导出区间。`+Object.entries(d.excluded).map(([k,v])=>` ${k} ${v.toLocaleString()}。`).join("");
+let selectedMonth="";
+function draw(){
+  const month=find("month").value;
+  const sum=new Map();
+  for(const [period,group,flow,unit,qty] of filtered()){
+    if(unit!==find("unit").value || (month&&!period.endsWith(month)))continue;
+    sum.set(period,(sum.get(period)||0)+qty);
+  }
+  const months=month?[month]:Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0"));
+  const years=distinct([...sum.keys()].map(x=>x.slice(0,4))).reverse();
+  chart.setOption({tooltip:{trigger:"axis"},legend:{selected:Object.fromEntries(years.map((y,i)=>[y,i<2]))},
+    xAxis:{type:"category",data:months},yAxis:{type:"value",name:find("unit").value},
+    series:years.map(y=>({name:y,type:"line",data:months.map(m=>sum.get(y+"-"+m)??null)}))},true);
+  const table=find("records");table.replaceChildren();
+  const header=table.createTHead().insertRow();
+  for(const value of ["期间","数量","单位"])header.insertCell().textContent=value;
+  const body=table.createTBody();
+  for(const [period,quantity] of [...sum].sort((a,b)=>b[0].localeCompare(a[0]))){
+    if(selectedMonth&&period!==selectedMonth)continue;
+    const row=body.insertRow();
+    for(const value of [period,format.format(quantity),find("unit").value])row.insertCell().textContent=value;
+  }
+  find("selection").textContent=selectedMonth||"点击曲线点查看该年月的汇总";
+}
+chart.on("click",e=>{const period=e.seriesName+"-"+e.name;selectedMonth=selectedMonth===period?"":period;draw()});
+for(const id of measures)find(id).onchange=()=>{selectedMonth="";if(id==="flow"||id==="group")refreshUnits();draw()};
+window.addEventListener("resize",()=>chart.resize());
+draw();
+</script>
+</html>
