@@ -6,65 +6,232 @@
 <style>
 body{background:#eaf3fa;color:#173b62;font:16px "Microsoft YaHei",sans-serif}main{max-width:1450px;margin:auto;padding:24px}section{background:white;border:1px solid #bdd2e3;border-radius:14px;padding:20px;margin:16px 0}label{display:inline-grid;gap:6px;margin:0 10px 8px 0}select{font:inherit;padding:8px;border:1px solid #a4bdd6;border-radius:6px}#chart{height:440px}table{border-collapse:collapse;width:100%}td,th{padding:8px;border-bottom:1px solid #dae7f2;text-align:left}small{color:#526e8b}
 </style>
+<style>
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}nav a,nav button{padding:8px 13px;border:1px solid #82aed3;border-radius:8px;background:#edf5fb;color:#173b62;text-decoration:none;cursor:pointer;font:inherit}nav [aria-current],nav [aria-pressed="true"]{background:#2e75b6;color:white}#daily-chart{height:360px}.tiles{display:flex;gap:16px;flex-wrap:wrap}.tiles b{display:block;font-size:24px;margin-top:8px}
+</style>
 <main>
 <h1>配套物料动态看板</h1>
 <p>按金蝶物料分组查询已审核的非05业务 · 年度月度对比</p>
-<section>
+<nav id="categories"></nav>
+<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button></nav>
+<section id="overview-filter">
 <label>业务类型<select id="flow"></select></label>
 <label>物料分组<select id="group"></select></label>
 <label>数量单位<select id="unit"></select></label>
 <label>月份<select id="month"></select></label>
+<label>指标<select id="metric"><option value="money">未税金额（已有金额字段）</option><option value="qty">数量</option></select></label>
 <p id="coverage"></p>
 <small>预览采用已有导出数据。缺单据状态的文件、无法确认分组的物料和重叠区间未计入。无唯一分录号的单据尚未完成逐笔核对。</small>
 </section>
-<section><div id="chart"></div></section>
-<section><h2>月度汇总</h2><p id="selection"></p><table id="records"></table></section>
+<section id="overview-chart"><div class="tiles" id="totals"></div><div id="chart"></div></section>
+<section id="overview-table"><h2>月度汇总</h2><p id="selection"></p><table id="records"></table></section>
+<section id="daily" hidden><h2>每日出入库</h2><label>年月<select id="daily-month"></select></label><label>单位<select id="daily-unit"></select></label><p id="daily-status"></p><div id="daily-chart"></div></section>
+<section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
+<section id="detail" hidden><h2 id="detail-title"></h2><input id="detail-query" placeholder="筛选编码、品名或单据"><button id="detail-back">返回 SKU 汇总</button><p id="detail-note"></p><div style="overflow:auto"><table id="detail-table"></table></div></section>
 </main>
 <script src="echarts.min.js"></script><script src="趋势数据.js"></script>
 <script>
 const d=window.materialTrends;
 const find=id=>document.getElementById(id);
 const chart=echarts.init(find("chart"));
-const measures=["flow","group","unit","month"];
+const measures=["flow","group","unit","month","metric"];
 const format=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:3});
+const categories={"01":"原料","02":"辅料","03":"包材","04":"能源","06":"配料包","07":"低值易耗品","08":"半成品","09":"五金配件","10":"营销用品","11":"研发物料"};
+const direction=flow=>["生产入库","采购入库","其他入库","生产退料"].includes(flow)?"入库":"出库";
+const category=Object.hasOwn(categories,location.hash.slice(1))?location.hash.slice(1):"01";
+for(const [code,title] of Object.entries(categories)){
+  const link=document.createElement("a");link.href="#"+code;link.textContent=code+" "+title;
+  link.style.marginRight="14px";if(code===category)link.setAttribute("aria-current","page");
+  find("categories").append(link);
+}
+window.addEventListener("hashchange",()=>location.reload());
+document.title=categories[category]+" · 配套物料动态看板";
+const categoryRows=d.rows.filter(row=>row[1].startsWith(category));
 function options(id, values, all) {
   find(id).replaceChildren(...(all ? ["",...values] : values).map(v=>new Option(v||all,v)));
 }
 function distinct(values){return [...new Set(values)].sort((a,b)=>String(a).localeCompare(String(b),"zh-CN"))}
-function filtered(){return d.rows.filter(r=>r[2]===find("flow").value&&(!find("group").value||r[1]===find("group").value));}
+function filtered(){return categoryRows.filter(r=>(!find("flow").value||r[2]===find("flow").value)&&(!find("group").value||r[1]===find("group").value));}
 function refreshUnits(){options("unit",distinct(filtered().map(r=>r[3])));}
-options("flow",distinct(d.rows.map(r=>r[2])));
-options("group",distinct(d.rows.map(r=>r[1])),"全部分组");
+options("flow",distinct(categoryRows.map(r=>r[2])),"全部出入库");
+options("group",distinct(categoryRows.map(r=>r[1])),"全部分组");
 options("month",Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0")),"全部月份");
 refreshUnits();
 find("coverage").textContent=`已纳入 ${d.windows} 个导出区间。`+Object.entries(d.excluded).map(([k,v])=>` ${k} ${v.toLocaleString()}。`).join("");
 let selectedMonth="";
 function draw(){
   const month=find("month").value;
+  const amountMode=find("metric").value==="money";
   const sum=new Map();
-  for(const [period,group,flow,unit,qty] of filtered()){
-    if(unit!==find("unit").value || (month&&!period.endsWith(month)))continue;
-    sum.set(period,(sum.get(period)||0)+qty);
+  const selectedFlow=find("flow").value;
+  function add(period,flow,value){
+    if(selectedFlow&&selectedFlow!==flow)return;
+    if(month&&!period.endsWith(month))return;
+    const key=period+"|"+direction(flow);
+    sum.set(key,(sum.get(key)||0)+value);
   }
+  find("unit").disabled=amountMode;
+  find("group").disabled=amountMode;
+  if(amountMode){
+    for(const [group,period,flow,value] of d.money||[]){
+      if(group===category)add(period,flow,value);
+    }
+  }else{
+    for(const [period,group,flow,unit,qty] of categoryRows){
+      if(unit!==find("unit").value||(find("group").value&&group!==find("group").value))continue;
+      add(period,flow,qty);
+    }
+  }
+  const unitLabel=amountMode?"未税金额":find("unit").value;
   const months=month?[month]:Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0"));
   const years=distinct([...sum.keys()].map(x=>x.slice(0,4))).reverse();
-  chart.setOption({tooltip:{trigger:"axis"},legend:{selected:Object.fromEntries(years.map((y,i)=>[y,i<2]))},
-    xAxis:{type:"category",data:months},yAxis:{type:"value",name:find("unit").value},
-    series:years.map(y=>({name:y,type:"line",data:months.map(m=>sum.get(y+"-"+m)??null)}))},true);
+  const series=years.flatMap(y=>["入库","出库"].map(type=>({name:y+" "+type,type:"line",data:months.map(m=>sum.get(y+"-"+m+"|"+type)??null)})));
+  find("totals").replaceChildren(...["入库","出库"].map(type=>{
+    const box=document.createElement("div"), value=document.createElement("b");
+    const aggregate=[...sum].filter(([key])=>key.endsWith(type));
+    box.textContent=type+"合计";value.textContent=aggregate.length?format.format(aggregate.reduce((s,[,n])=>s+n,0))+" "+unitLabel:"暂无数据";box.append(value);return box;
+  }));
+  chart.setOption({tooltip:{trigger:"axis"},legend:{selected:Object.fromEntries(series.map(s=>[s.name,years.indexOf(s.name.slice(0,4))<2]))},
+    xAxis:{type:"category",data:months},yAxis:{type:"value",name:unitLabel},
+    series},true);
   const table=find("records");table.replaceChildren();
   const header=table.createTHead().insertRow();
-  for(const value of ["期间","数量","单位"])header.insertCell().textContent=value;
+  for(const value of ["期间","方向",amountMode?"未税金额":"数量","单位"])header.insertCell().textContent=value;
   const body=table.createTBody();
-  for(const [period,quantity] of [...sum].sort((a,b)=>b[0].localeCompare(a[0]))){
+  for(const [key,quantity] of [...sum].sort((a,b)=>b[0].localeCompare(a[0]))){
+    const [period,type]=key.split("|");
     if(selectedMonth&&period!==selectedMonth)continue;
     const row=body.insertRow();
-    for(const value of [period,format.format(quantity),find("unit").value])row.insertCell().textContent=value;
+    for(const value of [period,type,amountMode?quantity.toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2}):format.format(quantity),amountMode?"原单币种":unitLabel])row.insertCell().textContent=value;
+    row.ondblclick=()=>openDetail(period,{type});
   }
   find("selection").textContent=selectedMonth||"点击曲线点查看该年月的汇总";
 }
-chart.on("click",e=>{const period=e.seriesName+"-"+e.name;selectedMonth=selectedMonth===period?"":period;draw()});
+chart.on("click",e=>{const period=e.seriesName.slice(0,4)+"-"+e.name;selectedMonth=selectedMonth===period?"":period;draw()});
+let detailRows=[], sku=null, detailMonth="", loading=false;
+function renderDetail(){
+  const term=find("detail-query").value.trim().toLowerCase();
+  const table=find("detail-table");table.replaceChildren();
+  const matching=detailRows.filter(r=>(!sku||r[1]===sku)&&(!term||
+    [...r,...(d.catalog[r[1]]||[])].some(v=>String(v??"").toLowerCase().includes(term))));
+  const headers=sku?["日期","编码","单据","数量","单位","单价","含税单价","未税金额","含税金额","仓库","生产订单","批号","分录","业务类型"]:["编码","品名","规格","数量","单位","笔数"];
+  const totals = new Map();
+  if(!sku) for(const r of matching){
+    const key=JSON.stringify([r[1],r[4]]);
+    const entry=totals.get(key)||[r[1],...(d.catalog[r[1]]||["",""]).slice(0,2),0,r[4],0];
+    entry[3]+=Number(r[3]);entry[5]++;totals.set(key,entry);
+  }
+  const display=sku?matching:[...totals.values()];
+  const heading=table.createTHead().insertRow();
+  for(const title of headers)heading.appendChild(document.createElement("th")).textContent=title;
+  const body=table.createTBody();
+  for(const r of display.slice(0,500)){
+    const line=body.insertRow();
+    for(const v of r)line.insertCell().textContent=v??"";
+    if(!sku) line.ondblclick=()=>{sku=r[0];renderDetail()};
+  }
+  find("detail-title").textContent=categories[category]+" · "+detailMonth+(sku?" · "+sku+" 逐笔明细":" · SKU 汇总");
+  find("detail-note").textContent=`匹配 ${display.length} 行，最多显示 500 行。生产用料清单的成品去向尚未接入。`;
+}
+const periods=d.detail?.[category]||{};
+let shardQueue=Promise.resolve();
+const shardCache=new Map();
+function loadShard(file){
+  if(shardCache.has(file))return shardCache.get(file);
+  const job=shardQueue.then(()=>new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="明细/"+file.split("/").map(encodeURIComponent).join("/");
+    script.onload=()=>{const rows=window.materialDetail;delete window.materialDetail;script.remove();Array.isArray(rows)?resolve(rows):reject(new Error("明细格式不正确"))};
+    script.onerror=()=>{script.remove();reject(new Error("明细文件未部署或读取失败"))};
+    document.head.append(script);
+  }));
+  shardQueue=job.catch(()=>{shardCache.delete(file)});
+  shardCache.set(file,job);
+  return job;
+}
+async function rowsFor(month,flow="",type=""){
+  const result=[];
+  for(const [name,file] of periods[month]||[]){
+    if((flow&&name!==flow)||(type&&direction(name)!==type))continue;
+    for(const row of await loadShard(file))result.push([...row,name]);
+  }
+  return result;
+}
+async function openDetail(period,{from=period+"-01",to=period+"-31",type="",flow=find("flow").value,
+  unit=find("metric").value==="money"?"":find("unit").value,group=find("metric").value==="money"?"":find("group").value}={}){
+  if(loading)return;
+  loading=true;
+  find("detail").hidden=false;find("detail-table").replaceChildren();
+  find("detail-note").textContent="正在读取明细…";
+  detailMonth=from===to?from:(period||from+" 至 "+to);
+  sku=null;detailRows=[];
+  try{
+    for(const month of Object.keys(periods).sort()){
+      if(month<from.slice(0,7)||month>to.slice(0,7))continue;
+      for(const r of await rowsFor(month,flow,type)){
+        if(r[0]>=from&&r[0]<=to&&(!unit||r[4]===unit)&&(!group||d.catalog[r[1]]?.[2]===group))detailRows.push(r);
+      }
+    }
+    renderDetail();
+    find("detail").scrollIntoView();
+  }catch(error){find("detail-note").textContent=error.message}
+  finally{loading=false}
+}
+chart.on("dblclick",e=>openDetail(e.seriesName.slice(0,4)+"-"+e.name,{type:e.seriesName.slice(5)}));
+find("detail-query").oninput=renderDetail;
+find("detail-back").onclick=()=>{sku=null;renderDetail()};
 for(const id of measures)find(id).onchange=()=>{selectedMonth="";if(id==="flow"||id==="group")refreshUnits();draw()};
-window.addEventListener("resize",()=>chart.resize());
+const availableMonths=Object.keys(periods).sort().reverse();
+options("daily-month",availableMonths);
+options("query-flow",distinct(categoryRows.map(r=>r[2])),"全部出入库");
+options("query-group",distinct(categoryRows.map(r=>r[1])),"全部分组");
+if(availableMonths.length){find("from").value=availableMonths[0]+"-01";const [y,m]=availableMonths[0].split("-");find("to").value=availableMonths[0]+"-"+new Date(+y,+m,0).getDate();}
+find("range").onsubmit=event=>{
+  event.preventDefault();
+  const from=find("from").value,to=find("to").value;
+  if(from>to){find("to").setCustomValidity("结束日期不能早于开始日期。");find("to").reportValidity();find("to").setCustomValidity("");return;}
+  openDetail("",{from,to,flow:find("query-flow").value,group:find("query-group").value,unit:""});
+};
+let dailyChart, dailyRows=[], dailyRequest=0;
+function drawDaily(){
+  const unit=find("daily-unit").value, sums=new Map();
+  for(const row of dailyRows)if(row[4]===unit){
+    const key=row[0]+"|"+direction(row.at(-1));sums.set(key,(sums.get(key)||0)+Number(row[3]));
+  }
+  const days=distinct([...sums.keys()].map(key=>key.split("|")[0]));
+  dailyChart.setOption({legend:{},tooltip:{trigger:"axis"},xAxis:{type:"category",data:days},yAxis:{type:"value",name:unit},
+    series:["入库","出库"].map(type=>({name:type,type:"line",data:days.map(day=>sums.get(day+"|"+type)??null)}))},true);
+  find("daily-status").textContent=days.length?"双击日期曲线点查看当天的 SKU 与逐笔明细。":"当前月份暂无已核对单据。";
+}
+async function loadDaily(){
+  const month=find("daily-month").value,request=++dailyRequest;
+  find("daily-status").textContent="正在读取当月明细…";
+  try{
+    const rows=await rowsFor(month);
+    if(request!==dailyRequest)return;
+    dailyRows=rows;
+    options("daily-unit",distinct(rows.map(row=>row[4])));
+    drawDaily();
+  }catch(error){if(request===dailyRequest)find("daily-status").textContent=error.message}
+}
+find("daily-month").onchange=loadDaily;
+find("daily-unit").onchange=drawDaily;
+for(const button of find("views").querySelectorAll("button"))button.onclick=()=>{
+  const view=button.dataset.view;
+  for(const item of find("views").querySelectorAll("button"))item.setAttribute("aria-pressed",String(item===button));
+  for(const id of ["overview-filter","overview-chart","overview-table"])find(id).hidden=view!=="overview";
+  for(const id of ["daily","query"])find(id).hidden=view!==id;
+  find("detail").hidden=true;
+  if(view==="overview")chart.resize();
+  if(view==="daily"){
+    if(!dailyChart){
+      dailyChart=echarts.init(find("daily-chart"));
+      dailyChart.on("dblclick",e=>openDetail(e.name.slice(0,7),{from:e.name,to:e.name,type:e.seriesName,flow:"",group:"",unit:find("daily-unit").value}));
+    }
+    dailyChart.resize();loadDaily();
+  }
+};
+window.addEventListener("resize",()=>{if(!find("overview-chart").hidden)chart.resize();if(!find("daily").hidden)dailyChart?.resize()});
 draw();
 </script>
 </html>

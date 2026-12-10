@@ -1,0 +1,1 @@
+window.materialDetail=[["2026-05-30","1102000001ST","QTCK033167","2","\u5305","298.895",null,"597.79",null,null,null,null,null],["2026-05-30","1102000001ST","QTCK033168","4","\u5305","298.895",null,"1195.58",null,null,null,null,null],["2026-05-13","1102000002SH","QTCK033208","2","\u5305","222.79",null,"445.58",null,null,null,null,null]];
