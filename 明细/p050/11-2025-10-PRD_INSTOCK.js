@@ -1,1 +1,0 @@
-window.materialDetail=[["2025-10-23","1103000001","SCRK00027658","1","\u4efd","162.17",null,"162.17",null,null,null,null,null],["2025-10-23","1102000001ST","SCRK00027659","1","\u5305","162.17",null,"162.17",null,null,null,null,null]];
