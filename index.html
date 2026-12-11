@@ -16,7 +16,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <h1>配套物料动态看板</h1>
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
 <nav id="categories"></nav>
-<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button></nav>
+<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button></nav>
 <section id="overview-filter">
 <label>业务类型<select id="flow"></select></label>
 <label>物料分组<select id="group"></select></label>
@@ -30,9 +30,11 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <section id="overview-table"><h2>月度汇总</h2><p id="selection"></p><div class="scroll"><table id="records"></table></div></section>
 <section id="daily" hidden><h2>每日出入库</h2><label>年月<select id="daily-month"></select></label><label>单位<select id="daily-unit"></select></label><p id="daily-status"></p><div id="daily-chart"></div></section>
 <section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
+<section id="history" hidden><h2>历史库存台账</h2><label>月份<select id="history-month"></select></label><button id="history-open">查看结存记录</button><p id="history-note"></p></section>
+<section id="usage" hidden><h2>包材成品去向</h2><label>月份<select id="usage-month"></select></label><label>包材编码<input id="usage-code"></label><button id="usage-open">查询去向</button><p id="usage-note"></p></section>
 <section id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="detail-title">
 <div class="dialog"><div class="dialog-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" aria-label="关闭明细">×</button></div>
-<form id="detail-form" class="dialog-tools"><button type="button" id="detail-back">SKU 汇总</button><button type="button" id="detail-lines">逐笔明细</button><input id="detail-query" aria-label="筛选明细" placeholder="编码、品名、规格、单据或批号"><button>搜索</button><button type="button" id="detail-clear">清空</button><button type="button" id="detail-export">导出 Excel 可打开的 CSV</button></form>
+<form id="detail-form" class="dialog-tools"><button type="button" id="detail-back">SKU 汇总</button><button type="button" id="detail-lines">逐笔明细</button><button type="button" id="detail-usage" hidden>查看成品去向</button><button type="button" id="detail-aux-back" hidden>返回逐笔明细</button><input id="detail-query" aria-label="筛选明细" placeholder="编码、品名、规格、单据或批号"><button>搜索</button><button type="button" id="detail-clear">清空</button><button type="button" id="detail-export">导出 Excel 可打开的 CSV</button></form>
 <p id="detail-note" aria-live="polite"></p><div class="scroll"><table id="detail-table"></table></div><div class="pager"><button id="detail-prev">上一页</button><button id="detail-next">下一页</button><span id="detail-page"></span></div></div></section>
 </main>
 <script src="echarts.min.js"></script><script src="趋势数据.js"></script>
@@ -120,7 +122,41 @@ function draw(){
 
 let detailRows=[], sku=null, detailMonth="", loading=false, showLines=false, page=0, exportRows=[], exportHeaders=[], detailTerm="", requestId=0, returnFocus=null;
 const pageSize=100;
+let auxiliary=null;
+const usageHeaders=["清单日期","包材编码","成品编码","成品名称","生产订单","订单行","用料清单","单位","应发数量","领料","补料","退料","净领用","关联笔数"];
+const ledgerHeaders=["日期","物料编码","库存组织","仓库","批号","库存状态","基本单位","结存数量"];
+function renderAuxiliary(){
+  const {headers, rows, title, back} = auxiliary;
+  find("detail-title").textContent=title;
+  find("detail-back").hidden=true;
+  find("detail-lines").hidden=true;
+  find("detail-usage").hidden=true;
+  find("detail-aux-back").hidden=!back;
+  exportHeaders=headers;
+  exportRows=rows.filter(r=>!detailTerm||r.some(v=>String(v??"").toLowerCase().includes(detailTerm)));
+  const pages=Math.max(1,Math.ceil(exportRows.length/pageSize));
+  page=Math.min(page,pages-1);
+  find("detail-page").textContent=`${page+1} / ${pages}`;
+  find("detail-prev").disabled=page===0;
+  find("detail-next").disabled=page+1>=pages;
+  find("detail-export").disabled=!exportRows.length;
+  const table=find("detail-table");table.replaceChildren();
+  const heading=table.createTHead().insertRow();
+  for(const h of headers)heading.appendChild(document.createElement("th")).textContent=h;
+  const body=table.createTBody();
+  for(const record of exportRows.slice(page*pageSize,(page+1)*pageSize)){
+    const line=body.insertRow();
+    for(const value of record)line.insertCell().textContent=value??"";
+  }
+  find("detail-note").textContent=`匹配 ${exportRows.length.toLocaleString("zh-CN")} 行`+
+    (headers===usageHeaders?"。净领用＝领料＋补料－退料。空白表示没有可核对的关联。":"。显示报表提供的日期结存。");
+}
 function renderDetail(){
+  if(auxiliary){renderAuxiliary();return}
+  find("detail-back").hidden=false;
+  find("detail-lines").hidden=false;
+  find("detail-aux-back").hidden=true;
+  find("detail-usage").hidden=category!=="03"||!sku;
   const term=detailTerm;
   const table=find("detail-table");table.replaceChildren();
   const matching=detailRows.filter(r=>(!sku||r[1]===sku)&&(!term||
@@ -186,7 +222,7 @@ async function openDetail(period,{from=period+"-01",to=period+"-31",type="",flow
   find("detail").hidden=false;find("detail-table").replaceChildren();
   find("detail-note").textContent="正在读取明细…";
   detailMonth=from===to?from:(period||from+" 至 "+to);
-  sku=null;detailRows=[];showLines=false;page=0;detailTerm="";
+  auxiliary=null;sku=null;detailRows=[];showLines=false;page=0;detailTerm="";
   find("detail-query").value="";find("detail-export").disabled=true;
   find("detail-close").focus();
   const loaded=[];
@@ -202,9 +238,49 @@ async function openDetail(period,{from=period+"-01",to=period+"-31",type="",flow
   finally{if(request===requestId)loading=false}
 }
 chart.on("dblclick",e=>openDetail(e.seriesName.slice(0,4)+"-"+e.name,{type:e.seriesName.slice(5)}));
-function closeDetail(){requestId++;loading=false;find("detail").hidden=true;returnFocus?.focus()}
+function closeDetail(){requestId++;loading=false;auxiliary=null;find("detail").hidden=true;returnFocus?.focus()}
 find("detail-close").onclick=closeDetail;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!find("detail").hidden)closeDetail()});
+async function openAuxiliary(mode, months, code="", back=false){
+  const usage=mode==="usage";
+  const lookup=usage?d.usage||{}:d.ledger?.[category]||{};
+  const request=++requestId;
+  loading=true;
+  if(find("detail").hidden)returnFocus=document.activeElement;
+  find("detail").hidden=false;
+  find("detail-title").textContent=usage?"包材成品去向":"历史库存台账";
+  find("detail-note").textContent="正在读取明细…";
+  find("detail-table").replaceChildren();
+  find("detail-export").disabled=true;
+  find("detail-query").value="";
+  detailTerm="";page=0;
+  const records=[];
+  try{
+    for(const month of months){
+      if(request!==requestId)return;
+      if(!lookup[month])continue;
+      for(const row of await loadShard(lookup[month]))if(!code||row[1]===code)records.push(row);
+    }
+    if(request!==requestId)return;
+    auxiliary={headers:usage?usageHeaders:ledgerHeaders,rows:records,
+               title:(usage?"包材成品去向":"历史库存台账")+(code?" · "+code:""),back};
+    renderDetail();
+  }catch(error){if(request===requestId)find("detail-note").textContent=error.message}
+  finally{if(request===requestId)loading=false}
+}
+const historyMonths=Object.keys(d.ledger?.[category]||{}).sort().reverse();
+const usageMonths=Object.keys(d.usage||{}).sort().reverse();
+options("history-month",historyMonths);
+options("usage-month",usageMonths);
+find("history-open").disabled=!historyMonths.length;
+find("usage-open").disabled=!usageMonths.length;
+find("history-note").textContent=historyMonths.length?"":"尚未导入该类物料的历史台账。";
+find("usage-note").textContent=usageMonths.length?"空白的净领用表示尚无可核对的领补退料关联。":"尚未发布包材生产用料清单。";
+find("views").querySelector('[data-view="usage"]').hidden=category!=="03";
+find("history-open").onclick=()=>openAuxiliary("ledger",[find("history-month").value]);
+find("usage-open").onclick=()=>openAuxiliary("usage",[find("usage-month").value],find("usage-code").value.trim().toUpperCase());
+find("detail-usage").onclick=()=>{if(sku&&!loading)openAuxiliary("usage",usageMonths,sku,true)};
+find("detail-aux-back").onclick=()=>{auxiliary=null;page=0;detailTerm="";find("detail-query").value="";renderDetail()};
 find("detail-form").onsubmit=e=>{e.preventDefault();if(!loading){detailTerm=find("detail-query").value.trim().toLowerCase();page=0;renderDetail()}};
 find("detail-clear").onclick=()=>{find("detail-query").value="";detailTerm="";page=0;if(!loading)renderDetail()};
 find("detail-back").onclick=()=>{if(!loading){sku=null;showLines=false;page=0;renderDetail()}};
@@ -260,7 +336,7 @@ for(const button of find("views").querySelectorAll("button"))button.onclick=()=>
   const view=button.dataset.view;
   for(const item of find("views").querySelectorAll("button"))item.setAttribute("aria-pressed",String(item===button));
   for(const id of ["overview-filter","overview-chart","overview-table","totals"])find(id).hidden=view!=="overview";
-  for(const id of ["daily","query"])find(id).hidden=view!==id;
+  for(const id of ["daily","query","history","usage"])find(id).hidden=view!==id;
   if(!find("detail").hidden)closeDetail();
   if(view==="overview")chart.resize();
   if(view==="daily"){
