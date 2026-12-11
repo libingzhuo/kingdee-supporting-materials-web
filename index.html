@@ -165,7 +165,7 @@ let detailRows=[], sku=null, detailMonth="", loading=false, showLines=false, pag
 const pageSize=100;
 let auxiliary=null;
 const usageHeaders=["清单日期","包材编码","成品编码","成品名称","生产订单","订单行","用料清单","单位","应发数量","领料","补料","退料","净领用","关联笔数"];
-const ledgerHeaders=["日期","物料编码","库存组织","仓库","批号","库存状态","基本单位","结存数量"];
+const ledgerHeaders=["日期","物料编码","库存组织","仓库","批号","库存状态","结存计量单位","结存数量"];
 function renderAuxiliary(){
   const {headers, rows, title, back} = auxiliary;
   find("detail-title").textContent=title;
@@ -204,7 +204,7 @@ function renderDetail(){
   const table=find("detail-table");table.replaceChildren();
   const matching=detailRows.filter(r=>(!sku||r[1]===sku)&&(!term||
     [...r,...(d.catalog[r[1]]||[])].some(v=>String(v??"").toLowerCase().includes(term))));
-  const headers=showLines?["日期","编码","品名","规格","单据","数量","单位","单价","含税单价","未税金额","含税金额","仓库","生产订单","批号","分录","业务类型"]:["编码","品名","规格","数量","单位","笔数"];
+  const headers=showLines?["日期","编码","品名","规格","单据","数量","单位","单价","含税单价","未税金额","含税金额","仓库","生产订单","批号","分录","供应商","业务类型"]:["编码","品名","规格","数量","单位","笔数"];
   const totals = new Map();
   if(!showLines) for(const r of matching){
     const key=JSON.stringify([r[1],r[4]]);
@@ -254,7 +254,7 @@ async function rowsFor(month,flow="",type=""){
   const result=[];
   for(const [name,file] of periods[month]||[]){
     if((flow&&name!==flow)||(type&&direction(name)!==type))continue;
-    for(const row of await loadShard(file))result.push([...row,name]);
+    for(const row of await loadShard(file))result.push([...row.slice(0,13),row[13]??"",name]);
   }
   return result;
 }
