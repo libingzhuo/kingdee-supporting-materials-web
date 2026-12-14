@@ -16,7 +16,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <h1>配套物料动态看板</h1>
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
 <nav id="categories"></nav>
-<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button></nav>
+<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button></nav>
 <section id="overview-filter">
 <label>业务类型<select id="flow"></select></label>
 <label>物料分组<select id="group"></select></label>
@@ -30,16 +30,17 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <section id="overview-table"><h2>按单位</h2><div id="unit-curves" class="curve-grid"></div><h2 style="margin-top:24px">按物料子类</h2><div id="group-curves"></div></section>
 <section id="daily" hidden><h2>每日出入库</h2><label>年月<select id="daily-month"></select></label><label>单位<select id="daily-unit"></select></label><p id="daily-status"></p><div id="daily-chart"></div></section>
 <section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
-<section id="history" hidden><h2>历史库存台账</h2>
+<section id="history" hidden><h2>历史库存台账</h2><div id="history-controls">
 <form id="history-form">
 <label>查询方式<select id="history-mode"><option value="ledger">直接按物料查历史结存</option><option value="product">正查 · 产品 → 用料</option><option value="material">反查 · 物料 → 使用产品</option></select></label>
 <label>月份<select id="history-month"></select></label>
 <label>关键词<input id="history-term" placeholder="编码、品名或规格，支持模糊查询"></label>
 <button id="history-open">查询</button><button id="history-clear" type="button">清空</button>
-</form><p id="history-note"></p></section>
+</form><p id="history-note"></p></div></section>
 <section id="usage" hidden><h2>包材成品去向</h2><label>月份<select id="usage-month"></select></label><label>包材编码<input id="usage-code"></label><button id="usage-open">查询去向</button><p id="usage-note"></p></section>
 <section id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="detail-title">
 <div class="dialog"><div class="dialog-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" aria-label="关闭明细">×</button></div>
+<div id="lookup-window-controls"></div>
 <form id="detail-form" class="dialog-tools"><button type="button" id="detail-back">SKU 汇总</button><button type="button" id="detail-lines">逐笔明细</button><button type="button" id="detail-usage" hidden>查看成品去向</button><button type="button" id="detail-aux-back" hidden>返回逐笔明细</button><button type="button" id="detail-related-stock" hidden>查关联物料结存</button><input id="detail-query" aria-label="筛选明细" placeholder="编码、品名、规格、单据或批号"><button>搜索</button><button type="button" id="detail-clear">清空</button><button type="button" id="detail-export">导出 Excel 可打开的 CSV</button></form>
 <p id="detail-note" aria-live="polite"></p><div class="scroll"><table id="detail-table"></table></div><div class="pager"><button id="detail-prev">上一页</button><button id="detail-next">下一页</button><span id="detail-page"></span></div></div></section>
 </main>
@@ -296,7 +297,31 @@ async function openDetail(period,{from=period+"-01",to=period+"-31",type="",flow
   finally{if(request===requestId)loading=false}
 }
 chart.on("dblclick",e=>openDetail(e.seriesName.slice(0,4)+"-"+e.name,{type:e.seriesName.slice(5)}));
-function closeDetail(){requestId++;loading=false;auxiliary=null;find("detail").hidden=true;returnFocus?.focus()}
+function closeDetail(){
+  requestId++;loading=false;auxiliary=null;find("detail").hidden=true;
+  find("history").append(find("history-controls"));
+  find("detail-form").hidden=false;
+  returnFocus?.focus();
+}
+function showInventoryLookup(){
+  if(find("detail").hidden)returnFocus=document.activeElement;
+  find("lookup-window-controls").append(find("history-controls"));
+  find("detail").hidden=false;
+}
+function clearLookupResults(){
+  requestId++;loading=false;auxiliary=null;exportRows=[];
+  find("detail-title").textContent="库存正反查 · "+categories[category];
+  find("detail-form").hidden=true;
+  find("detail-table").replaceChildren();
+  find("detail-note").textContent="";
+  find("detail-page").textContent="";
+  find("detail-prev").disabled=find("detail-next").disabled=true;
+}
+find("open-inventory-lookup").onclick=()=>{
+  showInventoryLookup();
+  clearLookupResults();
+  find("history-term").focus();
+};
 find("detail-close").onclick=closeDetail;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!find("detail").hidden)closeDetail()});
 async function openAuxiliary(mode, months, code="", back=false, exact=false){
@@ -329,6 +354,7 @@ async function openAuxiliary(mode, months, code="", back=false, exact=false){
     if(request!==requestId)return;
     auxiliary={headers:usage?usageHeaders:ledgerHeaders,rows:records,
                title:title+(typeof code==="string"&&code?" · "+code:""),back, months, usage};
+    find("detail-form").hidden=false;
     renderDetail();
   }catch(error){if(request===requestId)find("detail-note").textContent=error.message}
   finally{if(request===requestId)loading=false}
@@ -347,11 +373,20 @@ function historyMode(){
     (balances?"尚未导入该类物料的历史结存，可切换正查或反查查看用料关系。":"当前分类暂无生产用料明细。");
 }
 historyMode();
-find("history-mode").onchange=historyMode;
-find("history-clear").onclick=()=>{find("history-term").value="";historyMode()};
+find("history-mode").onchange=()=>{
+  historyMode();
+  if(!find("detail").hidden)clearLookupResults();
+};
+find("history-clear").onclick=()=>{
+  find("history-term").value="";historyMode();
+  if(!find("detail").hidden)clearLookupResults();
+  find("history-term").focus();
+};
 find("history-form").onsubmit=event=>{
   event.preventDefault();
   const mode=find("history-mode").value, month=find("history-month").value;
+  showInventoryLookup();
+  clearLookupResults();
   openAuxiliary(mode,month?[month]:mode==="ledger"?historyMonths:usageMonths,find("history-term").value.trim());
 };
 options("usage-month",usageMonths);
@@ -418,9 +453,9 @@ async function loadDaily(){
 }
 find("daily-month").onchange=loadDaily;
 find("daily-unit").onchange=drawDaily;
-for(const button of find("views").querySelectorAll("button"))button.onclick=()=>{
+for(const button of find("views").querySelectorAll("[data-view]"))button.onclick=()=>{
   const view=button.dataset.view;
-  for(const item of find("views").querySelectorAll("button"))item.setAttribute("aria-pressed",String(item===button));
+  for(const item of find("views").querySelectorAll("[data-view]"))item.setAttribute("aria-pressed",String(item===button));
   for(const id of ["overview-filter","overview-chart","overview-table","totals"])find(id).hidden=view!=="overview";
   for(const id of ["daily","query","history","usage"])find(id).hidden=view!==id;
   if(!find("detail").hidden)closeDetail();
