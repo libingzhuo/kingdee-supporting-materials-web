@@ -11,7 +11,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 .scroll{overflow:auto;max-height:68vh}table{border-collapse:separate;border-spacing:0;width:100%}td,th{padding:9px 10px;border-bottom:1px solid #d2e0ed;text-align:left;white-space:nowrap}th{position:sticky;top:0;background:#eaf1f8;z-index:1}tr:hover td{background:#eef6ff}tr[tabindex]{cursor:pointer}
 #detail{position:fixed;z-index:5;inset:0;display:grid;align-items:start;justify-items:center;overflow:auto;background:#16395b9c;padding:5vh 16px;margin:0;border:0;border-radius:0}.dialog{width:min(1450px,100%);background:white;border-radius:16px;padding:22px;box-shadow:0 16px 44px #16395b50}.dialog-head{display:flex;justify-content:space-between;gap:12px;align-items:start}.dialog-tools{display:flex;gap:8px;flex-wrap:wrap}#detail-title{margin:8px 0 16px}button:disabled{opacity:.5;cursor:default}.pager{display:flex;align-items:center;gap:10px;margin-top:12px}
 @media(max-width:620px){main{width:calc(100% - 20px);padding-top:16px}section{padding:12px}#chart,#daily-chart{height:350px}.dialog{padding:12px}}
-.curve-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}.curve-panel{min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px}.sub-curve{height:325px}.curve-panel h3{margin:0 0 4px;font-size:16px}.chart-group{margin-bottom:19px}</style>
+.curve-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}.curve-panel{min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px}.sub-curve{width:100%;min-width:0;height:325px;overflow:hidden}.curve-panel h3{margin:0 0 4px;font-size:16px}.chart-group{margin-bottom:19px}</style>
 <main>
 <h1>配套物料动态看板</h1>
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
@@ -73,13 +73,22 @@ options("month",Array.from({length:12},(_,i)=>String(i+1).padStart(2,"0")),"全�
 refreshUnits();
 find("coverage").textContent=`已纳入 ${d.windows} 个导出区间。`+Object.entries(d.excluded).map(([k,v])=>` ${k} ${v.toLocaleString()}。`).join("");
 const extraCharts=[];
+const curveResizeObserver=new ResizeObserver(entries=>{
+  for(const {target,contentRect} of entries){
+    const instance=echarts.getInstanceByDom(target);
+    if(instance&&contentRect.width>0&&instance.getWidth()!==target.clientWidth)instance.resize();
+  }
+});
 const extraSelections=new Map();
 const unitAlias=u=>/^(kg|千克|公斤)$/i.test(u)?"kg":/^(pcs|个)$/i.test(u)?"个":u;
 const groupRows=(d.curves||[]).filter(r=>r[0]===category);
 function plotBreakdowns(){
   const filterMonth=find("month").value, filterFlow=find("flow").value;
   const unitRoot=find("unit-curves"), groupRoot=find("group-curves");
-  for(const c of extraCharts)c.dispose();
+  for(const c of extraCharts){
+    curveResizeObserver.unobserve(c.getDom());
+    c.dispose();
+  }
   extraCharts.length=0;
   unitRoot.replaceChildren();groupRoot.replaceChildren();
   const relevant=groupRows.filter(r=>(!filterMonth||r[1].endsWith(filterMonth))&&(!filterFlow||r[3]===filterFlow));
@@ -99,6 +108,7 @@ function plotBreakdowns(){
     const caption=document.createElement("h3");caption.textContent=title;
     const canvas=document.createElement("div");canvas.className="sub-curve";card.append(caption,canvas);root.append(card);
     const instance=echarts.init(canvas);extraCharts.push(instance);
+    curveResizeObserver.observe(canvas);
     const id=JSON.stringify([subgroup,unit]), selection=extraSelections.get(id)||{};
     extraSelections.set(id,selection);
     const years=distinct([...values.keys()].map(key=>key.slice(0,4))).reverse();
