@@ -16,7 +16,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <h1>配套物料动态看板</h1>
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
 <nav id="categories"></nav>
-<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button></nav>
+<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button><button id="open-bom-all" type="button" aria-haspopup="dialog">BOM 全量查询</button></nav>
 <section id="overview-filter">
 <label>业务类型<select id="flow"></select></label>
 <label>物料分组<select id="group"></select></label>
@@ -32,7 +32,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
 <section id="history" hidden><h2>历史库存台账</h2><div id="history-controls">
 <form id="history-form">
-<label>查询方式<select id="history-mode"><option value="stock">直接按物料查即时库存</option><option value="bom-product">BOM 正查 · 产品库存＋物料库存</option><option value="bom-material">BOM 反查 · 物料库存＋使用成品库存</option><option value="ledger">直接按物料查历史结存</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
+<label>查询方式<select id="history-mode"><option value="stock">直接按物料查即时库存</option><option value="bom-all">BOM 全量查询</option><option value="bom-product">BOM 正查 · 产品库存＋物料库存</option><option value="bom-material">BOM 反查 · 物料库存＋使用成品库存</option><option value="ledger">直接按物料查历史结存</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
 <label>月份<select id="history-month"></select></label>
 <label>关键词<input id="history-term" placeholder="编码、品名或规格，支持模糊查询"></label>
 <button id="history-open">查询</button><button id="history-clear" type="button">清空</button>
@@ -178,6 +178,7 @@ let auxiliary=null;
 const usageHeaders=["清单日期","物料编码","品名","规格","成品编码","成品名称","生产订单","订单行","用料清单","单位","应发数量","领料","补料","退料","净领用","关联笔数"];
 const ledgerHeaders=["日期","物料编码","品名","规格","库存组织","仓库","批号","库存状态","结存计量单位","结存数量"];
 const bomHeaders=["产品","产品库存/批号","物料","物料库存/批号","每件用量","按该物料可生产","BOM版本","代表展开路径"];
+const bomAllHeaders=["成品SKU","成品品名","成品规格","物料编码","物料品名","物料规格","物料单位","每件用量","BOM版本","代表展开路径"];
 const stockHeaders=["物料","即时可用库存/批号"];
 const lookupLabel=(code,name,spec)=>[code,name,spec].filter(Boolean).join("\n");
 function stockFor(code){
@@ -236,6 +237,7 @@ function renderAuxiliary(){
   find("detail-note").textContent=`匹配 ${exportRows.length.toLocaleString("zh-CN")} 行`+
     (headers===bomHeaders?"。库存快照 "+(window.lookupStock?.date||"未载入")+"；BOM 计算时间 "+window.materialBom.calculated+
       "。可生产数按本行物料计算，空白表示单位不匹配或无法计算。":
+      headers===bomAllHeaders?"。BOM 计算时间 "+window.materialBom.calculated+"；"+new Set(exportRows.map(row=>row[0])).size+" 个成品。":
       headers===stockHeaders?"。库存快照 "+window.lookupStock.date:
       headers===usageHeaders?"。净领用＝领料＋补料－退料。空白表示没有可核对的关联。":"。显示报表提供的日期结存。");
 }
@@ -397,7 +399,8 @@ function historyMode(){
   const bom=mode.startsWith("bom-"), stock=mode==="stock";
   find("history-month").parentElement.hidden=bom||stock;
   if(bom||stock){
-    find("history-term").placeholder=mode==="bom-product"?"成品 SKU、品名或规格":"物料编码、品名或规格";
+    find("history-term").placeholder=mode==="bom-all"?"成品或物料编码、品名、规格":
+      mode==="bom-product"?"成品 SKU、品名或规格":"物料编码、品名或规格";
     find("history-open").disabled=bom?!window.materialBom?.rows?.length:!window.lookupStock;
     find("history-note").textContent="库存快照 "+(window.lookupStock?.date||"未载入")+
       (bom&&window.materialBom?"；BOM 计算时间 "+window.materialBom.calculated:"");
@@ -418,6 +421,10 @@ find("history-mode").onchange=()=>{
 };
 find("history-clear").onclick=()=>{
   find("history-term").value="";historyMode();
+  if(find("history-mode").value==="bom-all"&&!find("detail").hidden){
+    find("history-form").requestSubmit();
+    return;
+  }
   if(!find("detail").hidden)clearLookupResults();
   find("history-term").focus();
 };
@@ -435,6 +442,10 @@ find("history-form").onsubmit=event=>{
       auxiliary={headers:stockHeaders,title:"物料即时库存",rows:Object.entries(d.catalog)
         .filter(([code,fields])=>matchesLookup([code,...fields.slice(0,2)],term))
         .map(([code,[name,spec]])=>[lookupLabel(code,name,spec),stockFor(code).text])};
+    }else if(mode==="bom-all"){
+      if(!snapshot)return;
+      auxiliary={headers:bomAllHeaders,title:"BOM 全量查询",
+                 rows:snapshot.rows.filter(row=>matchesLookup(row.slice(0,6),term))};
     }else{
       if(!snapshot)return;
       auxiliary={headers:bomHeaders,rows:snapshot.rows
@@ -448,6 +459,15 @@ find("history-form").onsubmit=event=>{
     return;
   }
   openAuxiliary(mode,month?[month]:mode==="ledger"?historyMonths:usageMonths,find("history-term").value.trim());
+};
+find("open-bom-all").onclick=()=>{
+  find("history-mode").value="bom-all";
+  find("history-term").value="";
+  showInventoryLookup();
+  historyMode();
+  clearLookupResults();
+  if(window.materialBom)find("history-form").requestSubmit();
+  find("history-term").focus();
 };
 options("usage-month",usageMonths);
 find("usage-open").disabled=!usageMonths.length;
