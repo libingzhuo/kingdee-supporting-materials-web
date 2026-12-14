@@ -32,7 +32,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
 <section id="history" hidden><h2>历史库存台账</h2><div id="history-controls">
 <form id="history-form">
-<label>查询方式<select id="history-mode"><option value="ledger">直接按物料查历史结存</option><option value="bom-product">BOM 正查 · 成品 → 物料</option><option value="bom-material">BOM 反查 · 物料 → 成品</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
+<label>查询方式<select id="history-mode"><option value="stock">直接按物料查即时库存</option><option value="bom-product">BOM 正查 · 产品库存＋物料库存</option><option value="bom-material">BOM 反查 · 物料库存＋使用成品库存</option><option value="ledger">直接按物料查历史结存</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
 <label>月份<select id="history-month"></select></label>
 <label>关键词<input id="history-term" placeholder="编码、品名或规格，支持模糊查询"></label>
 <button id="history-open">查询</button><button id="history-clear" type="button">清空</button>
@@ -44,7 +44,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <form id="detail-form" class="dialog-tools"><button type="button" id="detail-back">SKU 汇总</button><button type="button" id="detail-lines">逐笔明细</button><button type="button" id="detail-usage" hidden>查看成品去向</button><button type="button" id="detail-aux-back" hidden>返回逐笔明细</button><button type="button" id="detail-related-stock" hidden>查关联物料结存</button><input id="detail-query" aria-label="筛选明细" placeholder="编码、品名、规格、单据或批号"><button>搜索</button><button type="button" id="detail-clear">清空</button><button type="button" id="detail-export">导出 Excel 可打开的 CSV</button></form>
 <p id="detail-note" aria-live="polite"></p><div class="scroll"><table id="detail-table"></table></div><div class="pager"><button id="detail-prev">上一页</button><button id="detail-next">下一页</button><span id="detail-page"></span></div></div></section>
 </main>
-<script src="echarts.min.js"></script><script src="趋势数据.js"></script><script src="bom-data.js"></script>
+<script src="echarts.min.js"></script><script src="趋势数据.js"></script><script src="bom-data.js"></script><script src="lookup-stock.js"></script>
 <script>
 const d=window.materialTrends;
 const find=id=>document.getElementById(id);
@@ -177,7 +177,29 @@ const pageSize=100;
 let auxiliary=null;
 const usageHeaders=["清单日期","物料编码","品名","规格","成品编码","成品名称","生产订单","订单行","用料清单","单位","应发数量","领料","补料","退料","净领用","关联笔数"];
 const ledgerHeaders=["日期","物料编码","品名","规格","库存组织","仓库","批号","库存状态","结存计量单位","结存数量"];
-const bomHeaders=["成品SKU","成品品名","成品规格","物料编码","物料品名","物料规格","物料单位","单位成品用量","BOM版本","展开路径"];
+const bomHeaders=["产品","产品库存/批号","物料","物料库存/批号","每件用量","按该物料可生产","BOM版本","代表展开路径"];
+const stockHeaders=["物料","即时可用库存/批号"];
+const lookupLabel=(code,name,spec)=>[code,name,spec].filter(Boolean).join("\n");
+function stockFor(code){
+  const lots=window.lookupStock?.items?.[code]||[];
+  const totals=new Map();
+  for(const [,,,rawUnit,qty] of lots){
+    const unit=unitAlias(rawUnit);
+    totals.set(unit,(totals.get(unit)||0)+qty);
+  }
+  const summary=[...totals].map(([unit,qty])=>format.format(qty)+(unit||""));
+  return {totals,text:!window.lookupStock?"暂无库存快照":!lots.length?"0\n无可用库存":
+    [summary.join(" / "),...lots.map(([org,warehouse,lot,unit,qty])=>
+      [org,warehouse,lot||"无批号",format.format(qty)+unit].join(" | "))].join("\n")};
+}
+function bomStockRow(row){
+  const [product,productName,productSpec,material,materialName,materialSpec,unit,qty,version,path]=row;
+  const stock=stockFor(material), sameUnit=stock.totals.get(unitAlias(unit));
+  const available=!window.lookupStock||qty<=0||!unit?null:
+    sameUnit===undefined&&stock.totals.size?null:Math.max(0,Math.floor((sameUnit??0)/qty+1e-9));
+  return [lookupLabel(product,productName,productSpec),stockFor(product).text,
+          lookupLabel(material,materialName,materialSpec),stock.text,qty+(unit||""),available,version,path];
+}
 function matchesLookup(fields, term){
   const normalize=value=>String(value??"").normalize("NFKC").toLowerCase();
   const values=fields.map(normalize);
@@ -205,10 +227,16 @@ function renderAuxiliary(){
   const body=table.createTBody();
   for(const record of exportRows.slice(page*pageSize,(page+1)*pageSize)){
     const line=body.insertRow();
-    for(const value of record)line.insertCell().textContent=value??"";
+    for(const value of record){
+      const cell=line.insertCell();
+      if(headers===bomHeaders||headers===stockHeaders)cell.style.whiteSpace="pre-line";
+      cell.textContent=value??"";
+    }
   }
   find("detail-note").textContent=`匹配 ${exportRows.length.toLocaleString("zh-CN")} 行`+
-    (headers===bomHeaders?"。BOM 计算时间 "+window.materialBom.calculated:
+    (headers===bomHeaders?"。库存快照 "+(window.lookupStock?.date||"未载入")+"；BOM 计算时间 "+window.materialBom.calculated+
+      "。可生产数按本行物料计算，空白表示单位不匹配或无法计算。":
+      headers===stockHeaders?"。库存快照 "+window.lookupStock.date:
       headers===usageHeaders?"。净领用＝领料＋补料－退料。空白表示没有可核对的关联。":"。显示报表提供的日期结存。");
 }
 function renderDetail(){
@@ -366,12 +394,13 @@ const historyMonths=Object.keys(d.ledger?.[category]||{}).sort().reverse();
 const usageMonths=Object.keys(usageLookup).sort().reverse();
 function historyMode(){
   const mode=find("history-mode").value, balances=mode==="ledger";
-  const bom=mode.startsWith("bom-");
-  find("history-month").parentElement.hidden=bom;
-  if(bom){
+  const bom=mode.startsWith("bom-"), stock=mode==="stock";
+  find("history-month").parentElement.hidden=bom||stock;
+  if(bom||stock){
     find("history-term").placeholder=mode==="bom-product"?"成品 SKU、品名或规格":"物料编码、品名或规格";
-    find("history-open").disabled=!window.materialBom?.rows?.length;
-    find("history-note").textContent=window.materialBom?"BOM 计算时间 "+window.materialBom.calculated:"当前暂无生产计划单 BOM 快照。";
+    find("history-open").disabled=bom?!window.materialBom?.rows?.length:!window.lookupStock;
+    find("history-note").textContent="库存快照 "+(window.lookupStock?.date||"未载入")+
+      (bom&&window.materialBom?"；BOM 计算时间 "+window.materialBom.calculated:"");
     return;
   }
   const months=balances?historyMonths:usageMonths;
@@ -397,13 +426,21 @@ find("history-form").onsubmit=event=>{
   const mode=find("history-mode").value, month=find("history-month").value;
   showInventoryLookup();
   clearLookupResults();
-  if(mode.startsWith("bom-")){
+  if(mode.startsWith("bom-")||mode==="stock"){
     const snapshot=window.materialBom;
-    if(!snapshot)return;
     const term=find("history-term").value;
     const start=mode==="bom-product"?0:3;
-    auxiliary={headers:bomHeaders,rows:snapshot.rows.filter(row=>matchesLookup(row.slice(start,start+3),term)),
-               title:mode==="bom-product"?"BOM 正查 · 成品用料":"BOM 反查 · 使用成品"};
+    if(mode==="stock"){
+      if(!window.lookupStock)return;
+      auxiliary={headers:stockHeaders,title:"物料即时库存",rows:Object.entries(d.catalog)
+        .filter(([code,fields])=>matchesLookup([code,...fields.slice(0,2)],term))
+        .map(([code,[name,spec]])=>[lookupLabel(code,name,spec),stockFor(code).text])};
+    }else{
+      if(!snapshot)return;
+      auxiliary={headers:bomHeaders,rows:snapshot.rows
+        .filter(row=>matchesLookup(row.slice(start,start+3),term)).map(bomStockRow),
+        title:mode==="bom-product"?"BOM 正查 · 成品用料":"BOM 反查 · 使用成品"};
+    }
     find("detail-form").hidden=false;
     find("detail-query").value="";
     detailTerm="";
