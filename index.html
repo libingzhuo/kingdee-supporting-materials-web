@@ -19,8 +19,9 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 #detail .pager{flex:none}
 .curve-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}.curve-panel{min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px}#unit-curves{grid-template-columns:minmax(0,1fr)}.sub-curve{width:100%;min-width:0;height:325px;overflow:hidden}.curve-panel h3{margin:0 0 4px;font-size:16px}.chart-group{margin-bottom:19px}</style>
 <main>
-<h1>配套物料动态看板</h1>
+<header style="display:flex;justify-content:space-between;gap:20px;align-items:start;flex-wrap:wrap"><div><h1>配套物料动态看板</h1>
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
+</div><p id="last-updated" class="subtitle" style="margin-top:18px;white-space:nowrap"></p></header>
 <nav id="categories"></nav>
 <nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button><button id="open-bom-all" type="button" aria-haspopup="dialog">BOM 全量查询</button></nav>
 <section id="overview-filter">
@@ -57,9 +58,12 @@ const find=id=>document.getElementById(id);
 const chart=echarts.init(find("chart"));
 const measures=["flow","group","unit","month","metric"];
 const format=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:3});
+const sortState={index:null,dir:1};
+const compareValues=(a,b)=>{const na=Number(a),nb=Number(b);if(String(a??"").trim()!==""&&String(b??"").trim()!==""&&Number.isFinite(na)&&Number.isFinite(nb))return na-nb;return String(a??"").localeCompare(String(b??""),"zh-CN",{numeric:true,sensitivity:"base"})};
 const categories={"01":"原料","02":"辅料","03":"包材","04":"能源","06":"配料包","07":"低值易耗品","08":"半成品","09":"五金配件","10":"营销用品","11":"研发物料"};
 const direction=flow=>["生产入库","采购入库","其他入库","生产退料"].includes(flow)?"入库":"出库";
 const category=Object.hasOwn(categories,location.hash.slice(1))?location.hash.slice(1):"01";
+find("last-updated").textContent="最后更新："+(d.generated_at||"未记录");
 for(const [code,title] of Object.entries(categories).sort(([a],[b])=>a.localeCompare(b))){
   const link=document.createElement("a");link.href="#"+code;link.textContent=code+" "+title;
   link.style.marginRight="14px";if(code===category)link.setAttribute("aria-current","page");
@@ -297,7 +301,8 @@ function renderDetail(){
     const entry=totals.get(key)||[r[1],...(d.catalog[r[1]]||["",""]).slice(0,2),0,r[4],0];
     entry[3]+=Number(r[3]);entry[5]++;totals.set(key,entry);
   }
-  const display=showLines?matching.map(r=>[r[0],r[1],...(d.catalog[r[1]]||["",""]).slice(0,2),...r.slice(2)]):[...totals.values()];
+  let display=showLines?matching.map(r=>[r[0],r[1],...(d.catalog[r[1]]||["",""]).slice(0,2),...r.slice(2)]):[...totals.values()];
+  if(sortState.index!==null) display.sort((a,b)=>compareValues(a[sortState.index],b[sortState.index])*sortState.dir);
   exportRows=display;exportHeaders=headers;
   const pages=Math.max(1,Math.ceil(display.length/pageSize));
   page=Math.min(page,pages-1);
@@ -306,7 +311,7 @@ function renderDetail(){
   find("detail-next").disabled=page+1>=pages;
   find("detail-export").disabled=!display.length;
   const heading=table.createTHead().insertRow();
-  for(const title of headers)heading.appendChild(document.createElement("th")).textContent=title;
+  headers.forEach((title,index)=>{const th=document.createElement("th");th.textContent=title;th.title="双击排序";th.ondblclick=()=>{sortState.dir=sortState.index===index?-sortState.dir:1;sortState.index=index;page=0;renderDetail()};heading.appendChild(th)});
   const body=table.createTBody();
   for(const r of display.slice(page*pageSize,(page+1)*pageSize)){
     const line=body.insertRow();

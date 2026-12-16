@@ -1,0 +1,1 @@
+window.materialDetail=[["2023-06-06","1003020001","CGRK11899","300","Pcs","25.2","25.2","7560","7560",null,null,null,"128523","\u53f0\u6c5f\u533a\u95fd\u8f89\u5b8f\u5e7f\u544a\u6750\u6599\u7ecf\u8425\u90e8"]];
