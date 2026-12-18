@@ -23,7 +23,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <p class="subtitle">按金蝶物料分组查看出入库、年度趋势和逐笔单据</p>
 </div><p id="last-updated" class="subtitle" style="margin-top:18px;white-space:nowrap"></p></header>
 <nav id="categories"></nav>
-<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="finance">财务数据</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button><button id="open-bom-all" type="button" aria-haspopup="dialog">BOM 全量查询</button></nav>
+<nav id="views"><button data-view="overview" aria-pressed="true">出入库总览</button><button data-view="daily" aria-pressed="false">每日出入库</button><button data-view="query" aria-pressed="false">出入库明细查询</button><button data-view="history">历史库存台账</button><button data-view="finance">财务数据</button><button data-view="datasets">全量数据目录</button><button data-view="usage" hidden>包材成品去向</button><button id="open-inventory-lookup" type="button" aria-haspopup="dialog">库存正反查</button><button id="open-bom-all" type="button" aria-haspopup="dialog">BOM 全量查询</button></nav>
 <section id="overview-filter">
 <label>业务类型<select id="flow"></select></label>
 <label>物料分组<select id="group"></select></label>
@@ -46,6 +46,7 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 </form><p id="history-note"></p></div></section>
 <section id="usage" hidden><h2>包材成品去向</h2><label>月份<select id="usage-month"></select></label><label>包材编码<input id="usage-code"></label><button id="usage-open">查询去向</button><p id="usage-note"></p></section>
 <section id="finance" hidden><h2>财务数据</h2><p id="finance-note" class="subtitle"></p><div class="scroll"><table id="finance-table"><thead><tr><th>日期</th><th>类型</th><th>单号</th><th>金额</th><th>往来单位</th></tr></thead><tbody></tbody></table></div></section>
+<section id="datasets" hidden><h2>全量数据目录</h2><p id="datasets-note" class="subtitle"></p><div class="scroll"><table id="datasets-table"><thead><tr><th>数据集</th><th>记录数</th><th>字段数</th></tr></thead><tbody></tbody></table></div></section>
 <section id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="detail-title">
 <div class="dialog"><div class="dialog-head"><h2 id="detail-title"></h2><button id="detail-close" type="button" aria-label="关闭明细">×</button></div>
 <div id="lookup-window-controls"></div>
@@ -591,11 +592,16 @@ function renderFinance(){
   find("finance-table").querySelector("tbody").replaceChildren(...rows.map(r=>{const tr=document.createElement("tr");tr.replaceChildren(...r.map(v=>{const td=document.createElement("td");td.textContent=v??"";return td}));return tr}));
 }
 renderFinance();
+function renderDatasets(){
+  const rows=d.datasets||[]; find("datasets-note").textContent=`已纳入 ${rows.length.toLocaleString()} 个数据集。`;
+  find("datasets-table").querySelector("tbody").replaceChildren(...rows.map(x=>{const tr=document.createElement("tr");tr.replaceChildren(...[x.name,x.rows,x.columns?.length||0].map(v=>{const td=document.createElement("td");td.textContent=v;return td}));return tr}));
+}
+renderDatasets();
 for(const button of find("views").querySelectorAll("[data-view]"))button.onclick=()=>{
   const view=button.dataset.view;
   for(const item of find("views").querySelectorAll("[data-view]"))item.setAttribute("aria-pressed",String(item===button));
   for(const id of ["overview-filter","overview-chart","overview-table","totals"])find(id).hidden=view!=="overview";
-  for(const id of ["daily","query","history","finance","usage"])find(id).hidden=view!==id;
+  for(const id of ["daily","query","history","finance","datasets","usage"])find(id).hidden=view!==id;
   if(!find("detail").hidden)closeDetail();
   if(view==="overview"){chart.resize();extraCharts.forEach(c=>c.resize())}
   if(view==="daily"){
