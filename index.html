@@ -671,14 +671,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
  * @copyright Louis-Dominique Dubeau
  */function n(e){return e>=65&&e<=90||95===e||e>=97&&e<=122||e>=192&&e<=214||e>=216&&e<=246||e>=248&&e<=767||e>=880&&e<=893||e>=895&&e<=8191||e>=8204&&e<=8205||e>=8304&&e<=8591||e>=11264&&e<=12271||e>=12289&&e<=55295||e>=63744&&e<=64975||e>=65008&&e<=65533||e>=65536&&e<=983039}Object.defineProperty(r,"__esModule",{value:!0}),r.NC_NAME_START_CHAR="A-Z_a-z\xc0-\xd6\xd8-\xf6\xf8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c-\u200d\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\ud800\udc00-\udb7f\udfff",r.NC_NAME_CHAR="-"+r.NC_NAME_START_CHAR+".0-9\xb7\u0300-\u036f\u203f-\u2040",r.NC_NAME_START_CHAR_RE=new RegExp("^["+r.NC_NAME_START_CHAR+"]$","u"),r.NC_NAME_CHAR_RE=new RegExp("^["+r.NC_NAME_CHAR+"]$","u"),r.NC_NAME_RE=new RegExp("^["+r.NC_NAME_START_CHAR+"]["+r.NC_NAME_CHAR+"]*$","u"),r.isNCNameStartChar=n,r.isNCNameChar=function(e){return n(e)||45===e||46===e||e>=48&&e<=57||183===e||e>=768&&e<=879||e>=8255&&e<=8256}},{}]},{},[15])(15)}));
 //# sourceMappingURL=exceljs.min.js.map</script><script>(()=>{
-const $=id=>document.getElementById(id), sets=window.materialTrends.datasets;
+function setup(fin){
+const box=document.getElementById(fin?'finance':'datasets');
+if(!box)return;
+const $=id=>box.querySelector('#'+(fin?'fin':'')+id);
+const sets=fin?window.materialTrends.datasets.filter(x=>x.financeType).map(x=>({...x,label:x.financeType})):window.materialTrends.datasets;
 const names={FID:'单据ID',FDate:'日期',FBillNo:'单号',FVoucherNo:'凭证号',FDocumentStatus:'状态',FPayAmount:'付款金额',FRecAmount:'收款金额',FRealRecAmount:'实收金额',FAllAmount:'价税合计',FAmount:'金额',FNoTaxAmount:'未税金额',FQty:'数量',FPrice:'单价',FDebit:'借方',FCredit:'贷方',FExplanation:'摘要',FNote:'备注',FEntryNote:'分录备注',FYear:'年度',FPeriod:'期间','FAccountID.FNumber':'科目编码','FAccountID.FName':'科目名称','FMaterialID.FName':'物料名称','FMaterialID.FNumber':'物料编码','FSupplierID.FName':'供应商','FCustomerID.FName':'客户','FContactUnit.FName':'往来单位','FCustId.FName':'客户','FCurrencyID.FNumber':'币别'};
 const cell=(tr,v,tag='td')=>{const c=document.createElement(tag);c.textContent=v??'';tr.append(c);return c};
 const button=document.querySelector('[data-view=datasets]');
 button.textContent='业务查询与下载';
-const box=$('datasets');
 box.innerHTML='<h2>业务明细查询</h2><select id="bizType"></select> <input type="date" id="bizLo"> 至 <input type="date" id="bizHi"> <input id="bizParty" placeholder="供应商 / 客户"> <input id="bizItem" placeholder="物料名称 / 编码"> <input id="bizKey" placeholder="单号、备注、科目等"> <button id="bizGo">查询</button> <button id="bizExcel" disabled>导出 Excel</button><p id="bizNote" role="status"></p><button id="bizPrev">上一页</button> <span id="bizPage"></span> <button id="bizNext">下一页</button><div class="scroll"><table id="bizGrid"></table></div><details open><summary>原始文件 · 双击查看</summary><div class="scroll"><table id="bizList"></table></div></details><dialog id="bizDialog" style="width:90vw;max-height:85vh;border:1px solid #acc;border-radius:12px"><button style="position:sticky;top:0" onclick="this.parentNode.close()">关闭</button><div></div></dialog>';
+if(fin){
+ for(const node of box.querySelectorAll('[id]'))node.id='fin'+node.id;
+ box.querySelector('h2').textContent='财务数据 · 应收、应付、收款、付款、凭证';
+}
 const type=$('bizType'),note=$('bizNote'),grid=$('bizGrid'),list=$('bizList'),excel=$('bizExcel');
+if(fin)$('bizItem').hidden=true;
 for(const label of new Set(sets.map(x=>x.label||x.name)))type.add(new Option(label,label));
 let rows=[],cols=[],page=0,seq=0;
 const files=()=>sets.filter(x=>(x.label||x.name)===type.value&&(!x.lo||(!$('bizLo').value||x.hi>=$('bizLo').value)&&(!$('bizHi').value||x.lo<=$('bizHi').value)));
@@ -747,7 +755,51 @@ excel.onclick=async()=>{
  for(const r of rows)sheet.addRow(cols.map(k=>/amount|qty|^fprice$|^fdebit$|^fcredit$/i.test(k)&&r[k]&&Number.isFinite(+r[k])?+r[k]:r[k]??''));
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));a.download=type.value+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 };
-document.querySelector('[data-view=finance]').onclick=()=>{button.click();type.value='付款单';reset()};
+if(fin){
+ const tabs=document.createElement('p');
+ type.before(tabs);
+ for(const opt of type.options){
+  const b=document.createElement('button');b.textContent=opt.value;
+  b.onclick=()=>{type.value=opt.value;reset();query(files())};tabs.append(b);
+ }
+ const last=sets.map(x=>x.hi).filter(Boolean).sort().pop();
+ if(last){
+  $('bizLo').value=last.slice(0,7)+'-01';$('bizHi').value=last;
+  document.querySelector('[data-view=finance]').addEventListener('click',()=>query(files()),{once:true});
+ }
+ type.onchange=()=>query(files());
+}
 reset();
+}
+setup(false);setup(true);
+const section=document.getElementById('finance');
+if(section){
+ const cash=window.materialTrends.finance?.cash;
+ const panel=document.createElement('div');
+ section.prepend(panel);
+ panel.innerHTML='<h2>资金余额 · 库存现金和银行存款</h2><p>账簿本位币，按期间列示已过账数据。空缺不计为零，历史结果请核对取数时间。</p><p role="status"></p><select aria-label="账簿"></select> <button>导出资金余额 Excel</button><div class="scroll" style="max-height:320px"><table></table></div>';
+ const note=panel.querySelector('[role=status]'),sel=panel.querySelector('select'),btn=panel.querySelector('button'),table=panel.querySelector('table');
+ const records=Object.values(cash?.data||{}).sort((a,b)=>b.period.localeCompare(a.period)||a.number.localeCompare(b.number));
+ note.textContent=!records.length?'暂无已核对的余额记录。':('本次请求 '+cash.range.join(' 至 '));
+ if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
+ sel.add(new Option('全部账簿',''));
+ for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
+ const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间'];
+ let rows;
+ function render(){
+ rows=records.filter(x=>!sel.value||sel.value===x.number).flatMap(x=>x.rows.map(r=>[x.period,x.number,x.book,...r,x.updated]));
+ table.replaceChildren();btn.disabled=!rows.length;
+ for(const [i,row] of [head,...rows].entries()){
+ const tr=table.insertRow();
+ row.forEach((v,j)=>{const td=document.createElement(i?'td':'th');td.textContent=i&&j>=5&&j<=8?Number(v).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:6}):v;tr.append(td)});
+ }}
+ sel.onchange=render;render();
+ btn.onclick=async()=>{
+ const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('资金余额');
+ sheet.addRow([note.textContent]);sheet.addRow(head);
+ for(const row of rows)sheet.addRow(row.map((v,j)=>j>=5&&j<=8?Number(v):v));
+ const a=document.createElement('a');a.download='资金余额.xlsx';a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+ };
+}
 })();
 </script></html>
