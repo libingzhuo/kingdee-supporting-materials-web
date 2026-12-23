@@ -1,1 +1,1 @@
-﻿FID,FBillNo,FDate,FDocumentStatus
+﻿FID,FDate,FReceiveBillEntry_FEntryID,FBillNo,FDocumentStatus,FRecAmount,FRealRecAmount

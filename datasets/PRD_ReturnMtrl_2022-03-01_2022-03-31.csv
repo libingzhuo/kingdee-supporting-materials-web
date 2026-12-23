@@ -1,1 +1,1 @@
-﻿FID,FEntity_FEntryID,FBillNo,FDate,FDocumentStatus,FPrdOrgId.FNumber,FStockOrgId.FNumber,FMoBillNo,FMoEntrySeq,FMaterialId.FNumber,FStockId.FNumber,FLot.FNumber,FUnitId.FName,FQty,FMoEntryId,FPPBOMEntryId,FParentMaterialId.FNumber,FPrice,FAmount
+﻿FID,FEntity_FEntryID,FBillNo,FDate,FDocumentStatus,FPrdOrgId.FNumber,FStockOrgId.FNumber,FMoBillNo,FMoEntrySeq,FMaterialId.FNumber,FStockId.FNumber,FLot.FNumber,FUnitId.FName,FQty,FMoEntryId,FPPBOMEntryId,FParentMaterialId.FNumber,FPrice,FAmount,FDescription
