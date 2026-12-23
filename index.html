@@ -784,20 +784,20 @@ if(section){
  if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
  sel.add(new Option('全部账簿',''));
  for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
- const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间'];
+ const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间','核对状态'];
  let rows;
  function render(){
- rows=records.filter(x=>!sel.value||sel.value===x.number).flatMap(x=>x.rows.map(r=>[x.period,x.number,x.book,...r,x.updated]));
+ rows=records.filter(x=>!sel.value||sel.value===x.number).flatMap(x=>x.rows.map(r=>[x.period,x.number,x.book,...r,x.times?.[r[0]]??x.updated,x.issues?.[r[0]]||(x.issues?'平衡校验通过':'历史记录')]));
  table.replaceChildren();btn.disabled=!rows.length;
  for(const [i,row] of [head,...rows].entries()){
  const tr=table.insertRow();
- row.forEach((v,j)=>{const td=document.createElement(i?'td':'th');td.textContent=i&&j>=5&&j<=8?Number(v).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:6}):v;tr.append(td)});
+ row.forEach((v,j)=>{const td=document.createElement(i?'td':'th');td.textContent=v==null?'—':i&&j>=5&&j<=8?Number(v).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:6}):v;tr.append(td)});
  }}
  sel.onchange=render;render();
  btn.onclick=async()=>{
  const wb=new ExcelJS.Workbook(),sheet=wb.addWorksheet('资金余额');
  sheet.addRow([note.textContent]);sheet.addRow(head);
- for(const row of rows)sheet.addRow(row.map((v,j)=>j>=5&&j<=8?Number(v):v));
+ for(const row of rows)sheet.addRow(row.map((v,j)=>v!=null&&j>=5&&j<=8?Number(v):v));
  const a=document.createElement('a');a.download='资金余额.xlsx';a.href=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
  };
 }
