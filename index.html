@@ -680,7 +680,7 @@ const names={FID:'单据ID',FDate:'日期',FBillNo:'单号',FVoucherNo:'凭证�
 const cell=(tr,v,tag='td')=>{const c=document.createElement(tag);c.textContent=v??'';tr.append(c);return c};
 const button=document.querySelector('[data-view=datasets]');
 button.textContent='业务查询与下载';
-box.innerHTML='<h2>'+(fin?'财务明细查询':'业务明细查询')+'</h2><select id="bizType"></select> <input type="date" id="bizLo"> 至 <input type="date" id="bizHi"> <input id="bizParty" placeholder="供应商 / 客户"> <input id="bizItem" placeholder="物料名称 / 编码"> <input id="bizKey" placeholder="单号、备注、科目等"> <button id="bizGo">查询</button> <button id="bizExcel" disabled>导出 Excel</button><p id="bizNote" role="status"></p><button id="bizPrev">上一页</button> <span id="bizPage"></span> <button id="bizNext">下一页</button><div class="scroll"><table id="bizGrid"></table></div><details><summary>原始文件 · 双击查看</summary><div class="scroll"><table id="bizList"></table></div></details><dialog id="bizDialog" style="width:90vw;max-height:85vh;border:1px solid #acc;border-radius:12px"><button style="position:sticky;top:0" onclick="this.parentNode.close()">关闭</button><div></div></dialog>';
+box.innerHTML='<h2>业务明细查询</h2><select id="bizType"></select> <input type="date" id="bizLo"> 至 <input type="date" id="bizHi"> <input id="bizParty" placeholder="供应商 / 客户"> <input id="bizItem" placeholder="物料名称 / 编码"> <input id="bizKey" placeholder="单号、备注、科目等"> <button id="bizGo">查询</button> <button id="bizExcel" disabled>导出 Excel</button><p id="bizNote" role="status"></p><button id="bizPrev">上一页</button> <span id="bizPage"></span> <button id="bizNext">下一页</button><div class="scroll"><table id="bizGrid"></table></div><details open><summary>原始文件 · 双击查看</summary><div class="scroll"><table id="bizList"></table></div></details><dialog id="bizDialog" style="width:90vw;max-height:85vh;border:1px solid #acc;border-radius:12px"><button style="position:sticky;top:0" onclick="this.parentNode.close()">关闭</button><div></div></dialog>';
 if(fin){
  for(const node of box.querySelectorAll('[id]'))node.id='fin'+node.id;
  box.querySelector('h2').textContent='财务数据 · 应收、应付、收款、付款、凭证';
@@ -813,20 +813,12 @@ if(section&&fifo){
 if(section){
  const cash=window.materialTrends.finance?.cash;
  const panel=document.createElement('div');
- section.append(panel);
+ section.prepend(panel);
  panel.innerHTML='<h2>资金余额 · 库存现金和银行存款</h2><p>账簿本位币，按期间列示已过账数据。空缺不计为零，历史结果请核对取数时间。</p><p role="status"></p><select aria-label="账簿"></select> <button>导出资金余额 Excel</button><div class="scroll" style="max-height:320px"><table></table></div>';
  const note=panel.querySelector('[role=status]'),sel=panel.querySelector('select'),btn=panel.querySelector('button'),table=panel.querySelector('table');
  const records=Object.values(cash?.data||{}).sort((a,b)=>b.period.localeCompare(a.period)||a.number.localeCompare(b.number));
  note.textContent=!records.length?'暂无已核对的余额记录。':('本次请求 '+cash.range.join(' 至 '));
- if(cash?.missing?.length){
- const empty=!records.some(x=>x.rows.length);
- note.textContent+=empty?' · 金蝶未返回可核对的余额，暂无法计算账面余额。':' · 余额未完整更新，请核对取数时间。';
- const box=document.createElement('details'),summary=document.createElement('summary'),messages=document.createElement('div');
- summary.textContent='查看未更新明细（'+cash.missing.length+' 项）';
- messages.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap';
- messages.textContent=cash.missing.join('\n');box.append(summary,messages);note.after(box);
- if(empty){sel.hidden=btn.hidden=table.parentElement.hidden=true}
- }
+ if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
  sel.add(new Option('全部账簿',''));
  for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
  const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间','核对状态'];
