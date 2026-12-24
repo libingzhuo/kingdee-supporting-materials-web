@@ -818,15 +818,7 @@ if(section){
  const note=panel.querySelector('[role=status]'),sel=panel.querySelector('select'),btn=panel.querySelector('button'),table=panel.querySelector('table');
  const records=Object.values(cash?.data||{}).sort((a,b)=>b.period.localeCompare(a.period)||a.number.localeCompare(b.number));
  note.textContent=!records.length?'暂无已核对的余额记录。':('本次请求 '+cash.range.join(' 至 '));
- if(cash?.missing?.length){
- const empty=!records.some(x=>x.rows.length);
- note.textContent+=empty?' · 金蝶未返回可核对的余额，暂无法计算账面余额。':' · 余额未完整更新，请核对取数时间。';
- const box=document.createElement('details'),summary=document.createElement('summary'),messages=document.createElement('div');
- summary.textContent='查看未更新明细（'+cash.missing.length+' 项）';
- messages.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap';
- messages.textContent=cash.missing.join('\n');box.append(summary,messages);note.after(box);
- if(empty){sel.hidden=btn.hidden=table.parentElement.hidden=true}
- }
+ if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
  sel.add(new Option('全部账簿',''));
  for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
  const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间','核对状态'];
