@@ -734,18 +734,33 @@ async function query(items){
  if(day&&(days.has(day)||$('bizLo').value&&day<$('bizLo').value||$('bizHi').value&&day>$('bizHi').value))continue;
  result.push(r);
  }
- if(x.lo)for(let t=Date.parse(x.lo);t<=Date.parse(x.hi);t+=86400000)days.add(new Date(t).toISOString().slice(0,10));
+ if(x.lo&&!x.normalized)for(let t=Date.parse(x.lo);t<=Date.parse(x.hi);t+=86400000)days.add(new Date(t).toISOString().slice(0,10));
  }
  if(token!==seq)return;all=result;cols=[...keys];page=0;
  const match=(r,id,re)=>!$(id).value||Object.keys(r).some(k=>re.test(k)&&String(r[k]||'').toLowerCase().includes($(id).value.trim().toLowerCase()));
  rows=result.filter(r=>match(r,'bizParty',/supplier|customer|custid|contactunit/i)&&match(r,'bizItem',/material/i)&&match(r,'bizKey',/.*/));
- const totals=new Map();
+ const totals=new Map(),docs=new Map();
+ if(items.some(x=>['应收单','应付单'].includes(x.financeType))){
+ rows=rows.map(r=>{
+ if(!r.FID)return r;
+ const copy={...r};
+ for(const k of ['FAllAmount','FTaxAmount','FNoTaxAmount']){
+ const id=r.FID+'|'+k;
+ if(!r[k])continue;
+ if(docs.has(id)){
+ if(Number(docs.get(id))!==Number(r[k]))throw Error('同单表头金额冲突 '+r.FBillNo);
+ copy[k]='';
+ }else docs.set(id,r[k]);
+ }
+ return copy;
+ });
+ }
  for(const k of cols.filter(k=>/^(FQty|FBaseQty|FActualQty|FRealQty|FPayAmount|FRecAmount|FRealRecAmount|FAmount|FAllAmount|FNoTaxAmount|FDebit|FCredit)$/i.test(k))){
  for(const r of rows){const v=String(r[k]??'').replaceAll(',','').trim();if(!v||!Number.isFinite(+v))continue;
  const unit=/qty/i.test(k)?r['FUnitID.FName']||r['FBaseUnitID.FName']||'单位未提供':r['FCurrencyID.FNumber']||r['FSettleCurrID.FNumber']||'币别未提供';
  const label=header(k)+' ('+unit+')';totals.set(label,(totals.get(label)||0)+Number(v))}
  }
- note.textContent=rows.length+' 行 · 分录列合计（含所有状态，表头重复金额请按单核对） '+[...totals].map(([k,v])=>k+' '+v.toLocaleString('zh-CN',{maximumFractionDigits:6})).join(' · ')+(cols.some(k=>/supplier|customer|custid|contactunit/i.test(k))?'':' · 未提供往来单位')+(cols.some(k=>/note|remark|description/i.test(k))?'':' · 未提供备注');
+ note.textContent=rows.length+' 行 · 含所有状态 '+(docs.size?' · 应收应付表头金额每单仅列一次 · ':'')+[...totals].map(([k,v])=>k+' '+v.toLocaleString('zh-CN',{maximumFractionDigits:6})).join(' · ');
  excel.disabled=!rows.length;draw();
  }catch(e){if(token===seq)note.textContent='查询未完成：'+e.message}
 }
@@ -773,6 +788,28 @@ reset();
 }
 setup(false);setup(true);
 const section=document.getElementById('finance');
+const fifo=window.materialTrends.finance?.fifo;
+if(section&&fifo){
+ const panel=document.createElement('div');section.append(panel);
+ panel.innerHTML='<h2>客户应收与回款估算 · FIFO</h2><p></p><input placeholder="客户编码或名称"> <select><option>外部客户</option><option>内部客户</option><option>全部客户</option></select> <select><option>最长挂账优先</option><option>逾期排行（有到期日）</option><option>欠款优先</option></select> <button>导出账龄 Excel</button><p></p><div class="scroll"><table></table></div>';
+ const [scope,sort]=panel.querySelectorAll('select'),search=panel.querySelector('input'),table=panel.querySelector('table');
+ const desc=panel.querySelector('p');
+ desc.textContent='2022-01-01 至 '+fifo.end+' · 已审核应收单价税合计按单去重，收款按 FRecAmount 估算，非银行实收。未含期初及实际核销，按客户和币别合并组织，内部客户按名称识别。缺字段排除 '+fifo.skipped+' 行，双表文件缺口 '+fifo.gaps+' 天。负余额表示估算预收。';
+ const head=['客户编码','客户名称','币别','估算净余额','当年收款单金额','0–30天','31–60天','61–90天','91天以上','最长挂账天数','已知逾期天数','客户类型','未分配退款'];
+ let data;
+ function refresh(){
+ const k=[9,10,3][sort.selectedIndex];
+ data=fifo.rows.filter(r=>(scope.selectedIndex===2||Number(r[11])===scope.selectedIndex)&&(r[0]+r[1]).includes(search.value.trim())&&(k!==10||r[10]>0)).sort((a,b)=>b[k]-a[k]).map(r=>r.map((v,j)=>j===11?(v?'内部':'外部'):v));
+ panel.querySelectorAll('p')[1].textContent=data.length+' 组'+(k===10&&!data.length?' · 没有可确认的逾期记录，缺少到期日的单据未参与排名':'');
+ table.replaceChildren();
+ for(const [i,row] of [head,...data].entries()){
+ const tr=table.insertRow();for(const v of row){const td=document.createElement(i?'td':'th');td.textContent=v??'—';tr.append(td)}}
+ }
+ scope.onchange=sort.onchange=search.oninput=refresh;refresh();
+ panel.querySelector('button').onclick=async()=>{
+ const book=new ExcelJS.Workbook(),s=book.addWorksheet('客户账龄估算');s.addRow([desc.textContent]);s.addRow(head);s.addRows(data);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));a.download='客户账龄估算.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+}
 if(section){
  const cash=window.materialTrends.finance?.cash;
  const panel=document.createElement('div');
@@ -781,7 +818,15 @@ if(section){
  const note=panel.querySelector('[role=status]'),sel=panel.querySelector('select'),btn=panel.querySelector('button'),table=panel.querySelector('table');
  const records=Object.values(cash?.data||{}).sort((a,b)=>b.period.localeCompare(a.period)||a.number.localeCompare(b.number));
  note.textContent=!records.length?'暂无已核对的余额记录。':('本次请求 '+cash.range.join(' 至 '));
- if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
+ if(cash?.missing?.length){
+ const empty=!records.some(x=>x.rows.length);
+ note.textContent+=empty?' · 金蝶未返回可核对的余额，暂无法计算账面余额。':' · 余额未完整更新，请核对取数时间。';
+ const box=document.createElement('details'),summary=document.createElement('summary'),messages=document.createElement('div');
+ summary.textContent='查看未更新明细（'+cash.missing.length+' 项）';
+ messages.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap';
+ messages.textContent=cash.missing.join('\n');box.append(summary,messages);note.after(box);
+ if(empty){sel.hidden=btn.hidden=table.parentElement.hidden=true}
+ }
  sel.add(new Option('全部账簿',''));
  for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
  const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间','核对状态'];
