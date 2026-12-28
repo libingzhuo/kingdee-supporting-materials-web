@@ -332,13 +332,13 @@ let shardQueue=Promise.resolve();
 const shardCache=new Map();
 function loadShard(file){
   if(shardCache.has(file))return shardCache.get(file);
-  const job=shardQueue.then(()=>new Promise((resolve,reject)=>{
-    const script=document.createElement("script");
-    script.src="明细/"+file.split("/").map(encodeURIComponent).join("/");
-    script.onload=()=>{const rows=window.materialDetail;delete window.materialDetail;script.remove();Array.isArray(rows)?resolve(rows):reject(new Error("明细格式不正确"))};
-    script.onerror=()=>{script.remove();reject(new Error("明细文件未部署或读取失败"))};
-    document.head.append(script);
-  }));
+  const job=shardQueue.then(async()=>{
+    const response=await fetch("明细/"+encodeURIComponent(file)+".bin",{cache:"no-cache"});
+    if(!response.ok)throw Error("明细加载失败 "+file+" HTTP "+response.status);
+    const rows=await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
+    if(!Array.isArray(rows))throw Error("明细格式不正确");
+    return rows;
+  });
   shardQueue=job.catch(()=>{shardCache.delete(file)});
   shardCache.set(file,job);
   return job;
@@ -680,7 +680,7 @@ const names={FID:'单据ID',FDate:'日期',FBillNo:'单号',FVoucherNo:'凭证�
 const cell=(tr,v,tag='td')=>{const c=document.createElement(tag);c.textContent=v??'';tr.append(c);return c};
 const button=document.querySelector('[data-view=datasets]');
 button.textContent='业务查询与下载';
-box.innerHTML='<h2>业务明细查询</h2><select id="bizType"></select> <input type="date" id="bizLo"> 至 <input type="date" id="bizHi"> <input id="bizParty" placeholder="供应商 / 客户"> <input id="bizItem" placeholder="物料名称 / 编码"> <input id="bizKey" placeholder="单号、备注、科目等"> <button id="bizGo">查询</button> <button id="bizExcel" disabled>导出 Excel</button><p id="bizNote" role="status"></p><button id="bizPrev">上一页</button> <span id="bizPage"></span> <button id="bizNext">下一页</button><div class="scroll"><table id="bizGrid"></table></div><details open><summary>原始文件 · 双击查看</summary><div class="scroll"><table id="bizList"></table></div></details><dialog id="bizDialog" style="width:90vw;max-height:85vh;border:1px solid #acc;border-radius:12px"><button style="position:sticky;top:0" onclick="this.parentNode.close()">关闭</button><div></div></dialog>';
+box.innerHTML='<h2>'+(fin?'财务明细查询':'业务明细查询')+'</h2><select id="bizType"></select> <input type="date" id="bizLo"> 至 <input type="date" id="bizHi"> <input id="bizParty" placeholder="供应商 / 客户"> <input id="bizItem" placeholder="物料名称 / 编码"> <input id="bizKey" placeholder="单号、备注、科目等"> <button id="bizGo">查询</button> <button id="bizExcel" disabled>导出 Excel</button><p id="bizNote" role="status"></p><button id="bizPrev">上一页</button> <span id="bizPage"></span> <button id="bizNext">下一页</button><div class="scroll"><table id="bizGrid"></table></div><details><summary>原始文件 · 双击查看</summary><div class="scroll"><table id="bizList"></table></div></details><dialog id="bizDialog" style="width:90vw;max-height:85vh;border:1px solid #acc;border-radius:12px"><button style="position:sticky;top:0" onclick="this.parentNode.close()">关闭</button><div></div></dialog>';
 if(fin){
  for(const node of box.querySelectorAll('[id]'))node.id='fin'+node.id;
  box.querySelector('h2').textContent='财务数据 · 应收、应付、收款、付款、凭证';
@@ -699,7 +699,8 @@ function reset(){
  const a=document.createElement('a');a.href=url(x);a.download=x.file;a.textContent='下载 CSV';cell(tr,'').append(a);tr.ondblclick=()=>query([x]);
  }}
 for(const id of ['bizType','bizLo','bizHi','bizParty','bizItem','bizKey'])$(id).oninput=reset;
-const header=k=>(names[k]||(/_FEntryID$/i.test(k)?'分录编号':k));
+const moLabels={"FTreeEntity_FEntryID": "生产分录", "FEntity_FEntryID": "生产分录", "FEntryID": "生产分录", "FSeq": "行号", "FMaterialId.FNumber": "成品编码", "FMaterialId.FName": "成品名称", "FMaterialName": "成品名称", "FQty": "计划数量", "FBaseQty": "基本计划数量", "FUnitId.FName": "单位", "FBaseUnitId.FName": "基本单位", "FFinishQty": "完工数量", "FCompletedQty": "完工数量", "FCompleteQty": "完工数量", "FReportQty": "汇报数量", "FStockInQty": "累计入库", "FInstockQty": "累计入库", "FSaleOrderNo": "销售订单", "FSaleOrderBillNo": "销售订单", "FSOOrderNo": "销售订单", "FSaleOrderEntrySeq": "销售订单行", "FSOEntrySeq": "销售订单行", "FSrcBillNo": "源单", "FPrdOrgId.FNumber": "生产组织", "FPlanFinishDate": "计划完工日期", "FBillNo": "生产订单号"};
+const header=k=>((type.value==='生产订单'&&moLabels[k])||names[k]||(/_FEntryID$/i.test(k)?'分录编号':k));
 let all=[];
 function draw(){
  grid.replaceChildren();const head=grid.createTHead().insertRow();for(const k of cols)cell(head,header(k),'th').title=k;
@@ -813,12 +814,20 @@ if(section&&fifo){
 if(section){
  const cash=window.materialTrends.finance?.cash;
  const panel=document.createElement('div');
- section.prepend(panel);
+ section.append(panel);
  panel.innerHTML='<h2>资金余额 · 库存现金和银行存款</h2><p>账簿本位币，按期间列示已过账数据。空缺不计为零，历史结果请核对取数时间。</p><p role="status"></p><select aria-label="账簿"></select> <button>导出资金余额 Excel</button><div class="scroll" style="max-height:320px"><table></table></div>';
  const note=panel.querySelector('[role=status]'),sel=panel.querySelector('select'),btn=panel.querySelector('button'),table=panel.querySelector('table');
  const records=Object.values(cash?.data||{}).sort((a,b)=>b.period.localeCompare(a.period)||a.number.localeCompare(b.number));
  note.textContent=!records.length?'暂无已核对的余额记录。':('本次请求 '+cash.range.join(' 至 '));
- if(cash?.missing?.length)note.textContent+=' · 未完整更新，部分余额可能沿用历史记录。'+cash.missing.join('，');
+ if(cash?.missing?.length){
+ const empty=!records.some(x=>x.rows.length);
+ note.textContent+=empty?' · 金蝶未返回可核对的余额，暂无法计算账面余额。':' · 余额未完整更新，请核对取数时间。';
+ const box=document.createElement('details'),summary=document.createElement('summary'),messages=document.createElement('div');
+ summary.textContent='查看未更新明细（'+cash.missing.length+' 项）';
+ messages.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap';
+ messages.textContent=cash.missing.join('\n');box.append(summary,messages);note.after(box);
+ if(empty){sel.hidden=btn.hidden=table.parentElement.hidden=true}
+ }
  sel.add(new Option('全部账簿',''));
  for(const [n,label] of new Map(records.map(x=>[x.number,x.book])))sel.add(new Option(label+' '+n,n));
  const head=['期间','账簿编码','账簿','科目编码','科目','期初余额','借方发生','贷方发生','期末余额','取数时间','核对状态'];
