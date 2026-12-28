@@ -332,13 +332,13 @@ let shardQueue=Promise.resolve();
 const shardCache=new Map();
 function loadShard(file){
   if(shardCache.has(file))return shardCache.get(file);
-  const job=shardQueue.then(async()=>{
-    const response=await fetch("明细/"+encodeURIComponent(file)+".bin",{cache:"no-cache"});
-    if(!response.ok)throw Error("明细加载失败 "+file+" HTTP "+response.status);
-    const rows=await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
-    if(!Array.isArray(rows))throw Error("明细格式不正确");
-    return rows;
-  });
+  const job=shardQueue.then(()=>new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="明细/"+file.split("/").map(encodeURIComponent).join("/");
+    script.onload=()=>{const rows=window.materialDetail;delete window.materialDetail;script.remove();Array.isArray(rows)?resolve(rows):reject(new Error("明细格式不正确"))};
+    script.onerror=()=>{script.remove();reject(new Error("明细文件未部署或读取失败"))};
+    document.head.append(script);
+  }));
   shardQueue=job.catch(()=>{shardCache.delete(file)});
   shardCache.set(file,job);
   return job;
