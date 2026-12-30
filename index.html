@@ -39,7 +39,8 @@ section,.tile{background:white;border:1px solid var(--border);border-radius:14px
 <section id="query" hidden><h2>出入库明细查询</h2><form id="range"><label>开始日期<input id="from" type="date" required></label><label>结束日期<input id="to" type="date" required></label><label>业务类型<select id="query-flow"></select></label><label>子分组<select id="query-group"></select></label><button>查询</button></form></section>
 <section id="history" hidden><h2>历史库存台账</h2><div id="history-controls">
 <form id="history-form">
-<label>查询方式<select id="history-mode"><option value="stock">直接按物料查即时库存</option><option value="bom-all">BOM 全量查询</option><option value="bom-product">BOM 正查 · 产品库存＋物料库存</option><option value="bom-material">BOM 反查 · 物料库存＋使用成品库存</option><option value="ledger">直接按物料查历史结存</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
+<label>查询方式<select id="history-mode"><option value="stock">直接按物料查即时库存</option><option value="bom-all">BOM 全量查询</option><option value="bom-product">BOM 正查 · 产品库存＋物料库存</option><option value="bom-material">BOM 反查 · 物料库存＋使用成品库存</option><option value="ledger" selected>直接按物料查历史结存</option><option value="product">生产用料正查 · 产品 → 用料</option><option value="material">生产用料反查 · 物料 → 使用产品</option></select></label>
+<label>台账范围<select id="ledger-scope"></select></label>
 <label>月份<select id="history-month"></select></label>
 <label>关键词<input id="history-term" placeholder="编码、品名或规格，支持模糊查询"></label>
 <button id="history-open">查询</button><button id="history-clear" type="button">清空</button>
@@ -401,14 +402,14 @@ find("open-inventory-lookup").onclick=()=>{
 };
 find("detail-close").onclick=closeDetail;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!find("detail").hidden)closeDetail()});
-async function openAuxiliary(mode, months, code="", back=false, exact=false){
+async function openAuxiliary(mode, months, code="", back=false, exact=false, scope="all"){
   const usage=mode!=="ledger";
-  const lookup=usage?usageLookup:d.ledger?.[category]||{};
+  const lookup=usage?usageLookup:ledgerLookup(scope);
   const request=++requestId;
   loading=true;
   if(find("detail").hidden)returnFocus=document.activeElement;
   find("detail").hidden=false;
-  const title=mode==="product"?"正查 · 产品用料":usage?"反查 · 物料对应产品":"历史库存台账";
+  const title=mode==="product"?"正查 · 产品用料":usage?"反查 · 物料对应产品":"历史库存台账 · "+scopeNames[scope];
   find("detail-title").textContent=title;
   find("detail-note").textContent="正在读取明细…";
   find("detail-table").replaceChildren();
@@ -420,7 +421,7 @@ async function openAuxiliary(mode, months, code="", back=false, exact=false){
     for(const month of months){
       if(request!==requestId)return;
       if(!lookup[month])continue;
-      for(const row of await loadShard(lookup[month])){
+      for(const file of (usage?[lookup[month]]:lookup[month])) for(const row of await loadShard(file)){
         const material=row[1], [name="",spec=""]=d.catalog[material]||[];
         const fields=mode==="product"?[row[2],row[3],...(d.catalog[row[2]]||[]).slice(0,2)]:[material,name,spec];
         if(!code||(code instanceof Set?code.has(material):exact?material===code:matchesLookup(fields,code))){
@@ -437,10 +438,31 @@ async function openAuxiliary(mode, months, code="", back=false, exact=false){
   finally{if(request===requestId)loading=false}
 }
 const usageLookup=d.usageByCategory?.[category]||(category==="03"?d.usage||{}:{});
-const historyMonths=Object.keys(d.ledger?.[category]||{}).sort().reverse();
+const scopeNames={all:"全部物料（含 05 成品）",...categories,"05":"成品",unknown:"未确认分组"};
+const ledgerScope=find("ledger-scope");
+for(const key of ["all",...Object.keys(d.ledger||{}).sort()]){
+  ledgerScope.add(new Option((key==="all"||key==="unknown"?"":key+" ")+(scopeNames[key]||key),key));
+}
+function ledgerLookup(scope){
+  const result={};
+  for(const [group,months] of Object.entries(d.ledger||{})){
+    if(scope!=="all"&&scope!==group)continue;
+    for(const [month,file] of Object.entries(months))(result[month]??=[]).push(file);
+  }
+  return result;
+}
+const ledgerMonths=scope=>Object.keys(ledgerLookup(scope)).sort().reverse();
+const historyMonths=ledgerMonths("all");
+ledgerScope.onchange=()=>{
+  const month=find("history-month").value;
+  historyMode();
+  if(!month||ledgerMonths(ledgerScope.value).includes(month))find("history-month").value=month;
+  if(!find("detail").hidden)clearLookupResults();
+};
 const usageMonths=Object.keys(usageLookup).sort().reverse();
 function historyMode(){
   const mode=find("history-mode").value, balances=mode==="ledger";
+  ledgerScope.parentElement.hidden=!balances;
   const bom=mode.startsWith("bom-"), stock=mode==="stock";
   find("history-month").parentElement.hidden=bom||stock;
   if(bom||stock){
@@ -451,7 +473,7 @@ function historyMode(){
       (bom&&window.materialBom?"；BOM 计算时间 "+window.materialBom.calculated:"");
     return;
   }
-  const months=balances?historyMonths:usageMonths;
+  const months=balances?ledgerMonths(ledgerScope.value):usageMonths;
   options("history-month",months,"全部月份");
   if(months.length)find("history-month").value=months[0];
   find("history-open").disabled=!months.length;
@@ -505,7 +527,7 @@ find("history-form").onsubmit=event=>{
     renderDetail();
     return;
   }
-  openAuxiliary(mode,month?[month]:mode==="ledger"?historyMonths:usageMonths,find("history-term").value.trim());
+  openAuxiliary(mode,month?[month]:mode==="ledger"?ledgerMonths(ledgerScope.value):usageMonths,find("history-term").value.trim(),false,false,ledgerScope.value);
 };
 find("open-bom-all").onclick=()=>{
   find("history-mode").value="bom-all";
